@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent
 ENV_FILE = ROOT / ".env"
 API_URL = os.environ.get("NVIDIA_API_URL", "https://integrate.api.nvidia.com/v1/chat/completions")
 MODEL = os.environ.get("NVIDIA_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b")
-MAX_TOOL_ROUNDS = int(os.environ.get("AGENT_MAX_TOOL_ROUNDS", "18"))
+DEFAULT_MAX_TOOL_ROUNDS = 36
 MAX_FILE_BYTES = 300_000
 
 
@@ -238,6 +238,13 @@ def run_agent(prompt: str) -> str | None:
     """Run one bounded tool-calling session against the configured Nemotron API."""
     load_local_env()
     api_key = os.environ.get("NVIDIA_API_KEY", "").strip()
+    try:
+        max_tool_rounds = int(os.environ.get("AGENT_MAX_TOOL_ROUNDS", str(DEFAULT_MAX_TOOL_ROUNDS)))
+        if max_tool_rounds < 1:
+            raise ValueError
+    except ValueError:
+        print("AI_AGENT_ERROR=AGENT_MAX_TOOL_ROUNDS must be a positive integer", file=sys.stderr)
+        return None
     if not api_key:
         print("AI_AGENT_ERROR=missing NVIDIA_API_KEY; add it to this project's private .env", file=sys.stderr)
         return None
@@ -252,7 +259,7 @@ def run_agent(prompt: str) -> str | None:
     )
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    for _ in range(MAX_TOOL_ROUNDS + 1):
+    for _ in range(max_tool_rounds + 1):
         body = {"model": MODEL, "messages": messages, "tools": TOOLS,
                 "tool_choice": "auto", "temperature": 0.2, "max_tokens": 8192}
         try:
@@ -281,5 +288,5 @@ def run_agent(prompt: str) -> str | None:
                 result_text = json.dumps({"error": f"{type(exc).__name__}: {str(exc)[:500]}"})
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""),
                              "content": result_text[:20000]})
-    print(f"AI_AGENT_ERROR=tool-call limit reached ({MAX_TOOL_ROUNDS})", file=sys.stderr)
+    print(f"AI_AGENT_ERROR=tool-call limit reached ({max_tool_rounds})", file=sys.stderr)
     return None
