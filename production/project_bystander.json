@@ -1,0 +1,62 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_35972076.mp4",
+      "duration": 5.0,
+      "scene": "Hook: People walking by, oblivious.",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "pan_left",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none"
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_9484822.mp4",
+      "duration": 5.0,
+      "scene": "Explanation: Person in need sitting alone.",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut"
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_39347473.mp4",
+      "duration": 5.0,
+      "scene": "Evidence: Group of people looking at something.",
+      "visual_role": "evidence",
+      "shot_type": "wide",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade"
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_35972076.mp4",
+      "duration": 5.0,
+      "scene": "Escalation: Busy crowd ignoring the situation.",
+      "visual_role": "escalation",
+      "shot_type": "medium",
+      "motion": "handheld",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut"
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_9484822.mp4",
+      "duration": 5.0,
+      "scene": "Payoff: Breaking the effect by pointing.",
+      "visual_role": "payoff",
+      "shot_type": "close",
+      "motion": "tilt",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut"
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/final_bystander_effect.mp4"
+}

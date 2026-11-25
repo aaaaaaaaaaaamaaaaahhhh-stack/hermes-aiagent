@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/narration_pull_to_refresh.mp3",
+  "sha256": "89bb61aa0a5fe5b80c6fd425b828e31e60335e0967b6b9c0682fbbf0037ae0d9"
+}

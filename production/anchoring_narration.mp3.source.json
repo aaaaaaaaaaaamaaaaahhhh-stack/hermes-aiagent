@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/anchoring_narration.mp3",
+  "sha256": "87b1b52081b60ff9d30ec7d624eeabb944f65a6b0fb2f2e9c31f0d708e9fe1f1"
+}

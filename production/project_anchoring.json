@@ -1,0 +1,35 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_33194181.mp4",
+      "duration": 5.0,
+      "scene": "Close up of person looking at something",
+      "visual_role": "hook",
+      "shot_type": "close",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "The Anchoring Effect",
+      "caption_style": "normal",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_9039048.mp4",
+      "duration": 5.0,
+      "scene": "Price tag or shopping environment",
+      "visual_role": "explanation",
+      "shot_type": "environmental",
+      "motion": "pan_left",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Anchored prices",
+      "caption_style": "normal",
+      "emphasis": false
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/anchoring_narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/anchoring_effect_final.mp4"
+}

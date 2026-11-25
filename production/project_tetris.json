@@ -1,0 +1,49 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/assets/patterns_hook.mp4",
+      "duration": 4.0,
+      "scene": "Fast-paced geometric patterns appearing and shifting",
+      "visual_role": "hook",
+      "shot_type": "detail",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "Why you see patterns everywhere",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/assets/brain_focus.mp4",
+      "duration": 5.5,
+      "scene": "Neural pathways or abstract data flow representing brain activity",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "pan_left",
+      "reframe": "center",
+      "zoom": 1.2,
+      "transition": "fade",
+      "caption": "The Tetris Effect",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/assets/reality_check.mp4",
+      "duration": 4.5,
+      "scene": "Person focusing intently on a screen then looking at real world objects",
+      "visual_role": "payoff",
+      "shot_type": "close",
+      "motion": "tracking",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "Your brain is optimizing",
+      "caption_style": "normal",
+      "emphasis": false
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/audio/tetris_effect_narration.mp3",
+  "music": "/home/hermis/hermes_youtube/audio/ambient_tech.mp3",
+  "output": "/home/hermis/hermes_youtube/output/tetris_effect_final.mp4"
+}

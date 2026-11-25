@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/narration_mere_exposure.mp3",
+  "sha256": "3ba73b49af635ecf5dcea649edbf606021cdeb0f8a2cb7d0167a9ecc4f1f0590"
+}

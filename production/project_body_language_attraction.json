@@ -1,0 +1,77 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_9496956.mp4",
+      "duration": 47.92,
+      "scene": "micro-expressions reveal true emotions",
+      "visual_role": "explanation",
+      "shot_type": "close",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "micro-expressions",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_34913017.mp4",
+      "duration": 30.4,
+      "scene": "couple flirting with eye contact",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "pan_left",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "eye contact",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_16356373.mp4",
+      "duration": 35.16,
+      "scene": "person waiting for text message - anxiety/attraction",
+      "visual_role": "evidence",
+      "shot_type": "medium",
+      "motion": "handheld",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "waiting",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_19901707.mp4",
+      "duration": 14.8,
+      "scene": "open vs closed body posture",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "slow_push",
+      "reframe": "left",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "body posture",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_36656153.mp4",
+      "duration": 15.37,
+      "scene": "mirroring indicates rapport",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "mirroring",
+      "caption_style": "normal",
+      "emphasis": false
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/final_video_body_language_attraction.mp4"
+}

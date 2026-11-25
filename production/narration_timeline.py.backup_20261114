@@ -1,0 +1,211 @@
+"""Validate and map spoken script passages to Edge TTS word-boundary timing."""
+from __future__ import annotations
+
+import re
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+
+def words(text: str) -> list[str]:
+    """Normalize punctuation while preserving spoken contractions and word order."""
+    return [item.replace("’", "'").casefold()
+            for item in re.findall(r"[\w]+(?:['’][\w]+)*", str(text))]
+
+
+def exact_word_passage(script: str, start: int, stop: int) -> str:
+    """Return a source slice for normalized word indices, preserving punctuation."""
+    spans = list(re.finditer(r"[\w]+(?:['’][\w]+)*", script))
+    if start < 0 or stop <= start or stop > len(spans):
+        raise ValueError("script word passage indices are outside the source text")
+    return script[spans[start].start():spans[stop - 1].end()]
+
+
+def build_timeline(script: str, clips: list[dict], boundaries: list[dict],
+                   audio_duration_s: float) -> list[dict[str, float]]:
+    """Build clip intervals from actual TTS word timestamps.
+
+    Clip narration must partition the complete script exactly once. The TTS
+    boundary tokens must in turn match that script exactly, so no estimated
+    word-rate timing can silently masquerade as alignment.
+    """
+    script_words = words(script)
+    if not script_words or not clips:
+        raise ValueError("script and clip passages must be nonempty")
+    try:
+        duration = float(audio_duration_s)
+    except (TypeError, ValueError):
+        raise ValueError("narration duration is invalid") from None
+    if duration <= 0:
+        raise ValueError("narration duration must be positive")
+
+    clip_ranges = []
+    cursor = 0
+    for index, clip in enumerate(clips):
+        passage = words(str(clip.get("narration_text", "")))
+        if not passage or script_words[cursor:cursor + len(passage)] != passage:
+            raise ValueError(f"clip {index + 1} narration is not the next exact script passage")
+        clip_ranges.append((cursor, cursor + len(passage)))
+        cursor += len(passage)
+    if cursor != len(script_words):
+        raise ValueError("clip narration passages do not cover the complete script exactly once")
+
+    timed_words = []
+    for item in boundaries:
+        if not isinstance(item, dict):
+            raise ValueError("word timing entry must be an object")
+        token_list = words(str(item.get("text", "")))
+        if not token_list:
+            raise ValueError("Edge TTS word boundary contains no spoken text")
+        try:
+            start, end = float(item["start_s"]), float(item["end_s"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("word timing is missing valid start_s/end_s") from None
+        if start < 0 or end <= start or end > duration + 0.1:
+            raise ValueError("word timing falls outside the narration duration")
+        if timed_words and start < timed_words[-1]["start_s"]:
+            raise ValueError("word timings are not in spoken order")
+        # Edge TTS may emit one boundary for a hyphenated or compound spoken
+        # unit. Map each normalized script token to that same real audio span.
+        timed_words.extend({"text": token, "start_s": start, "end_s": end}
+                           for token in token_list)
+
+    if [item["text"] for item in timed_words] != script_words:
+        raise ValueError("Edge TTS word boundaries do not match the narration script exactly")
+
+    def cut_time(word_index: int) -> float:
+        left = timed_words[word_index - 1]["end_s"]
+        right = timed_words[word_index]["start_s"]
+        return max(left, min(right, (left + right) / 2.0))
+
+    result = []
+    for index, (start_word, end_word) in enumerate(clip_ranges):
+        start_s = 0.0 if index == 0 else cut_time(start_word)
+        end_s = duration if index == len(clip_ranges) - 1 else cut_time(end_word)
+        if end_s <= start_s:
+            raise ValueError(f"clip {index + 1} has an empty or reversed audio interval")
+        result.append({
+            "start_s": round(start_s, 3),
+            "end_s": round(end_s, 3),
+            "duration_s": round(end_s - start_s, 3),
+            "first_word_index": start_word,
+            "end_word_index": end_word,
+        })
+    return result
+
+
+def expand_clip_beats(script: str, clips: list[dict], boundaries: list[dict],
+                     timeline: list[dict], *, max_seconds: float = 4.5,
+                     min_seconds: float = 3.0) -> list[dict]:
+    """Create 3-4.5s beats across the complete narration using real word times."""
+    script_words = words(script)
+    timed = []
+    for event in boundaries:
+        event_words = words(str(event.get("text", "")))
+        timed.extend({"start_s": float(event["start_s"]), "end_s": float(event["end_s"])}
+                     for _ in event_words)
+    if len(timed) != len(script_words) or len(clips) != len(timeline):
+        raise ValueError("cannot split scenes without complete aligned word timing")
+    total = float(timeline[-1]["end_s"])
+    min_count = int((total + max_seconds - 1e-9) // max_seconds)
+    if total > max_seconds * min_count + 1e-9:
+        min_count += 1
+    max_count = int(total // min_seconds)
+    if min_count > max_count:
+        raise ValueError("narration duration cannot be divided into valid 3-4.5s beats")
+    count = max(min_count, min(max_count, round(total / 4.0)))
+
+    clip_ranges = [(item["first_word_index"], item["end_word_index"])
+                   for item in timeline]
+    cuts = [(0, 0.0)]
+    previous_idx = 0
+    for part in range(1, count):
+        remaining_parts = count - part + 1
+        target = cuts[-1][1] + (total - cuts[-1][1]) / remaining_parts
+        min_idx = previous_idx + 1
+        max_idx = len(timed) - (count - part)
+        options = []
+        for word_idx in range(min_idx, max_idx + 1):
+            left, right = timed[word_idx - 1], timed[word_idx]
+            if left == right:
+                continue
+            cut = (left["end_s"] + right["start_s"]) / 2
+            beat_time = cut - cuts[-1][1]
+            tail_time = total - cut
+            tail_parts = remaining_parts - 1
+            if (min_seconds <= beat_time <= max_seconds
+                    and tail_parts * min_seconds <= tail_time <= tail_parts * max_seconds):
+                options.append((abs(cut - target), word_idx, cut))
+        if not options:
+            raise ValueError("no word boundary can split the narration into valid 3-4.5s beats")
+        _, word_idx, cut = min(options)
+        cuts.append((word_idx, cut))
+        previous_idx = word_idx
+    cuts.append((len(timed), total))
+
+    result = []
+    for (word_start, time_start), (word_stop, time_stop) in zip(cuts, cuts[1:]):
+        duration = time_stop - time_start
+        if not min_seconds <= duration <= max_seconds:
+            raise ValueError(f"aligned scene beat is {duration:.2f}s; cannot safely split narration")
+        midpoint = (word_start + word_stop) // 2
+        source_index = next((i for i, (lo, hi) in enumerate(clip_ranges)
+                             if lo <= midpoint < hi), len(clips) - 1)
+        beat = dict(clips[source_index])
+        # A narration beat can be slightly longer than the short source clip
+        # selected for its parent passage. Prefer another already-selected
+        # source from the same project that can cover the full beat instead of
+        # handing an impossible duration to the renderer. Nearest clip index
+        # keeps the replacement close to the same scene context.
+        source_duration = float(beat.get("duration", 0) or 0)
+        if source_duration + 0.05 < duration:
+            compatible = [
+                i for i, candidate in enumerate(clips)
+                if float(candidate.get("duration", 0) or 0) + 0.05 >= duration
+            ]
+            if not compatible:
+                raise ValueError(
+                    f"no selected footage source can cover the {duration:.2f}s narration beat"
+                )
+            source_index = min(compatible, key=lambda i: (abs(i - source_index), i))
+            beat = dict(clips[source_index])
+        beat["narration_text"] = exact_word_passage(script, word_start, word_stop)
+        beat["caption"] = " ".join(beat["narration_text"].split()[:6])[:42]
+        beat["duration"] = round(duration, 3)
+        beat["narration_start_s"] = round(time_start, 3)
+        beat["narration_end_s"] = round(time_stop, 3)
+        beat["caption_start_s"] = round(time_start, 3)
+        beat["caption_end_s"] = round(time_stop, 3)
+        beat["source_offset_s"] = 0.0
+        result.append(beat)
+    return result
+
+
+def edge_ticks_to_seconds(offset: Any, duration: Any) -> tuple[float, float]:
+    """Convert Edge TTS 100-nanosecond ticks into half-open seconds."""
+    try:
+        start = float(offset) / 10_000_000
+        length = float(duration) / 10_000_000
+    except (TypeError, ValueError):
+        raise ValueError("Edge TTS boundary offset/duration must be numeric") from None
+    return start, start + length
+
+
+def probe_audio_duration(path: str | Path, runner=subprocess.run) -> float:
+    result = runner([
+        "ffprobe", "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "stream=duration:format=duration", "-of", "json", str(path),
+    ], capture_output=True, text=True, timeout=30, check=False)
+    if result.returncode:
+        raise ValueError("ffprobe could not read narration duration")
+    data = json.loads(result.stdout)
+    streams = data.get("streams", [])
+    duration = (streams[0].get("duration") if streams else None) or data.get("format", {}).get("duration")
+    try:
+        duration = float(duration)
+    except (TypeError, ValueError):
+        raise ValueError("narration duration is missing from ffprobe output") from None
+    if duration <= 0:
+        raise ValueError("narration duration must be positive")
+    return duration

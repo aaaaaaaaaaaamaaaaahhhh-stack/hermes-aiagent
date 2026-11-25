@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/phubbing_narration.mp3",
+  "sha256": "decf3aacbe3f89602db7e2f0633403f6e3367bbb9e0d72fe88fe62228c3bedfe"
+}

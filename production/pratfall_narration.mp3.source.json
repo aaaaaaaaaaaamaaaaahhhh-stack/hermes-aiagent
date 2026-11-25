@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/pratfall_narration.mp3",
+  "sha256": "ae9d9941fef8178b7f7e57cdd846b6a8f3afc58e0c7f69d0c91213c3a76fabc0"
+}

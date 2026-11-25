@@ -1,0 +1,21 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_7570242.mp4",
+      "duration": 8.72,
+      "scene": "phone checking addiction - person reaching for phone",
+      "visual_role": "hook",
+      "shot_type": "close",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "phone ping",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/pull_to_refresh_narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/phone_checking_addiction_short.mp4"
+}

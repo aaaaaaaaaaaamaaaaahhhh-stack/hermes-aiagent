@@ -1,0 +1,35 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_10531835.mp4",
+      "duration": 5.0,
+      "scene": "Busy city street scene",
+      "visual_role": "hook",
+      "shot_type": "wide",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "Your brain hides info",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_10531835.mp4",
+      "duration": 5.0,
+      "scene": "Selective attention filter visual concept",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "pan_left",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "Selective Attention",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/final_video_selective_attention.mp4"
+}

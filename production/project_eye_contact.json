@@ -1,0 +1,77 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_6767596.mp4",
+      "duration": 5.0,
+      "scene": "Opening: person waiting for eye contact across a caf\u00e9 table",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "",
+      "caption_style": "none",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_9496956.mp4",
+      "duration": 7.0,
+      "scene": "Mutual eye contact moment - oxytocin bond triggered",
+      "visual_role": "explanation",
+      "shot_type": "close",
+      "motion": "tilt",
+      "reframe": "left",
+      "zoom": 1.05,
+      "transition": "dissolve",
+      "caption": "eye contact sparks connection",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_16356373.mp4",
+      "duration": 5.0,
+      "scene": "Variable ratio reinforcement - checking phone for notifications",
+      "visual_role": "evidence",
+      "shot_type": "medium",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "variable ratio reinforcement",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_6100006.mp4",
+      "duration": 5.0,
+      "scene": "Social consequence - choosing to look away or maintain gaze",
+      "visual_role": "escalation",
+      "shot_type": "medium",
+      "motion": "pan_left",
+      "reframe": "right",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "confidence vs discomfort",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_38410501.mp4",
+      "duration": 5.0,
+      "scene": "Practical takeaway - trainable eye contact skill",
+      "visual_role": "payoff",
+      "shot_type": "wide",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "awareness is the first step",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/eye_contact_narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/eye_contact_social_connection.mp4"
+}

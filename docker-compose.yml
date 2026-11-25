@@ -1,0 +1,13 @@
+services:
+  hermes-youtube:
+    build: .
+    image: hermes-youtube:standalone
+    init: true
+    working_dir: /workspace
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - .:/workspace
+    command: ["python", "orchestrator.py"]
+    stop_grace_period: 30s

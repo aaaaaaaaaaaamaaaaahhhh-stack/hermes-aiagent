@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/narration_overton.mp3",
+  "sha256": "a59be823dc3ee23066198c6e47d2c5096832d512b52692d662e3693dc0b20dbb"
+}

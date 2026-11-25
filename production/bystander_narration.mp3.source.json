@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/bystander_narration.mp3",
+  "sha256": "a0667e252877fb6e60452c4e39d6d5eddf90bf99d5abac5b00b0217e7acadff6"
+}

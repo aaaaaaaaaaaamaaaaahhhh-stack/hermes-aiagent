@@ -1,0 +1,26 @@
+{
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/audio/expressive_test.mp3",
+  "segments": [
+    {
+      "text": "Every time you remember something...",
+      "style": "mysterious",
+      "pause_after": 0.7
+    },
+    {
+      "text": "your brain changes it.",
+      "style": "dramatic",
+      "pause_after": 0.5
+    },
+    {
+      "text": "And you don't even notice.",
+      "style": "calm",
+      "pause_after": 0.8
+    },
+    {
+      "text": "That's the disturbing part.",
+      "style": "urgent",
+      "pause_after": 0.3
+    }
+  ]
+}

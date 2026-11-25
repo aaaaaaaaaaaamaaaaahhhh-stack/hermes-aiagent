@@ -1,0 +1,40 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_3709518.mp4",
+      "duration": 5.0,
+      "scene": "People having intense discussion in public",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none"
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_3709518.mp4",
+      "duration": 5.0,
+      "scene": "Someone looking self-conscious in a crowd",
+      "visual_role": "explanation",
+      "shot_type": "close",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.1,
+      "transition": "fade"
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_3709518.mp4",
+      "duration": 5.0,
+      "scene": "Relaxed person not paying attention to others",
+      "visual_role": "payoff",
+      "shot_type": "medium",
+      "motion": "pan_left",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut"
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/final_spotlight_v2.mp4"
+}

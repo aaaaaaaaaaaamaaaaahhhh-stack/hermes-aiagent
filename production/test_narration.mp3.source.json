@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/test_narration.mp3",
+  "sha256": "9dac39d115dde9452ef5a64a893b80f07fccbc64ce8892e5a936e459bddaee23"
+}

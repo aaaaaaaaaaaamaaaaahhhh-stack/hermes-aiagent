@@ -1,0 +1,35 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_7477165.mp4",
+      "duration": 4.5,
+      "scene": "human listening closely to sound",
+      "visual_role": "hook",
+      "shot_type": "close",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "You think you hear 'ba'",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_6492694.mp4",
+      "duration": 5.0,
+      "scene": "abstract perceptual illusion representation",
+      "visual_role": "explanation",
+      "shot_type": "environmental",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "The McGurk Effect",
+      "caption_style": "normal",
+      "emphasis": false
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration_clean.wav",
+  "music": "",
+  "output": "/home/hermis/hermes_youtube/production/mcgurk_effect_short.mp4"
+}

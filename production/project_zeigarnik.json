@@ -1,0 +1,77 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_3709517.mp4",
+      "duration": 9.0,
+      "scene": "Unanswered text puzzle and tension",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.02,
+      "transition": "cut",
+      "caption": "WHY GHOSTING TRAPS YOU",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8557592.mp4",
+      "duration": 9.0,
+      "scene": "Bluma Zeigarnik open loop psychology",
+      "visual_role": "explanation",
+      "shot_type": "close",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "THE ZEIGARNIK EFFECT",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_15689210.mp4",
+      "duration": 9.0,
+      "scene": "Smartphone notification dopamine loop",
+      "visual_role": "evidence",
+      "shot_type": "detail",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.03,
+      "transition": "cut",
+      "caption": "DOPAMINE SLOT MACHINE",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_3709511.mp4",
+      "duration": 9.0,
+      "scene": "Silence and threat response rumination",
+      "visual_role": "escalation",
+      "shot_type": "medium",
+      "motion": "pan_right",
+      "reframe": "center",
+      "zoom": 1.04,
+      "transition": "dissolve",
+      "caption": "BRAIN ASSUMES THE WORST",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_38496393.mp4",
+      "duration": 8.11,
+      "scene": "Mental clarity and closing the loop",
+      "visual_role": "payoff",
+      "shot_type": "wide",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "MANUALLY CLOSE THE LOOP",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration_zeigarnik.mp3",
+  "music": "/home/hermis/hermes_youtube/audio/music/dark/mixkit-cyberpunk-city-140.mp3",
+  "output": "/home/hermis/hermes_youtube/production/final_video_zeigarnik.mp4"
+}

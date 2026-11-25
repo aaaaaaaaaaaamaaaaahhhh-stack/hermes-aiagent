@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/paradox_narration.mp3",
+  "sha256": "12accc8eb005a4ac57452b4e1776952da5498ef11b0e9ea5f476c467ebfb6530"
+}

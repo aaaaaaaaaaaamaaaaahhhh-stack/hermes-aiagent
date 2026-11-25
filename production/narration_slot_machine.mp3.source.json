@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/narration_slot_machine.mp3",
+  "sha256": "cc0d564f54e924adad36674b4f9d47edc0f7ef33bb141613fa76921e5aca4bff"
+}

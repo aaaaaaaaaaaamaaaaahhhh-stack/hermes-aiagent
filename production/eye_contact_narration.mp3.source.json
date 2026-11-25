@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/eye_contact_narration.mp3",
+  "sha256": "80a945c4122bc8f3f309f97cba6601e42a2846e1175739bb9a843ca8fb52c521"
+}

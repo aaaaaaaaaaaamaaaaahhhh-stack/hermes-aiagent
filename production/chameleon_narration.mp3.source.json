@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/chameleon_narration.mp3",
+  "sha256": "ac6a678145fcec639014e45f95deb757c293bbd876b59f470fbe61b6ec374daf"
+}

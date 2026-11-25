@@ -1,0 +1,77 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_27155328.mp4",
+      "duration": 5.8,
+      "scene": "Woman looking at smartphone with anxious expression",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.05,
+      "transition": "cut",
+      "caption": "WHY GHOSTING HURTS LIKE PHYSICAL PAIN",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_3709511.mp4",
+      "duration": 9.0,
+      "scene": "Man sitting alone looking at unanswered texts in dark room",
+      "visual_role": "explanation",
+      "shot_type": "close",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "NEURAL PAIN PATHWAY ACTIVATED",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8626909.mp4",
+      "duration": 9.4,
+      "scene": "Intimate romantic couple having a tense ambiguous moment",
+      "visual_role": "evidence",
+      "shot_type": "medium",
+      "motion": "handheld",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "SEVERE COGNITIVE AMBIGUITY",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_5697829.mp4",
+      "duration": 7.2,
+      "scene": "Adult couple turned away in dramatic emotional disagreement",
+      "visual_role": "escalation",
+      "shot_type": "wide",
+      "motion": "tracking",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "THE OSTRACISM EFFECT",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_17226190.mp4",
+      "duration": 5.464,
+      "scene": "Confident adult walking empowered through city at night",
+      "visual_role": "payoff",
+      "shot_type": "medium",
+      "motion": "pan_right",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "RECLAIM YOUR SELF WORTH",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/ghosting_narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music_48k.mp3",
+  "output": "/home/hermis/hermes_youtube/production/final_ghosting_psychology.mp4"
+}

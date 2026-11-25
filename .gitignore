@@ -1,0 +1,69 @@
+# Python runtime files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Local credentials and environment files
+.env
+.env.*
+!.env.example
+**/credentials.json
+**/token.json
+**/*client_secret*.json
+**/*.pem
+**/*.key
+*.sqlite
+*.db
+
+# Local Hermes state, logs, and generated deliverables
+# Keep the project-owned activity plugin in Git; ignore private Hermes state.
+.hermes/
+.hermes/*
+!.hermes/plugins/
+.hermes/plugins/*
+!.hermes/plugins/youtube-cycle-activity/
+.hermes/plugins/youtube-cycle-activity/*
+!.hermes/plugins/youtube-cycle-activity/__init__.py
+!.hermes/plugins/youtube-cycle-activity/plugin.yaml
+logs/
+output/
+final_output/
+growth_workspace/cycles/
+growth_workspace/footage/
+growth_workspace/downloaded_clips/
+growth_workspace/state.json
+growth_workspace/scheduler_input.json
+growth_workspace/footage_catalog.json
+growth_workspace/script.md
+growth_workspace/topic_manifest.txt
+research/*cache*.json
+research/*quota_state*.json
+research/apify/
+learning/*.json
+learning/*.jsonl
+learning/*.txt
+learning/*state*.json
+learning/performance_memory.json
+learning/retention_gate_feedback.jsonl
+memory/state.json
+
+# Generated media and model archives
+*.mp3
+!audio/music/**/*.mp3
+*.wav
+*.m4a
+*.mp4
+*.mov
+*.zip
+*.onnx
+*.pt
+*.pth
+
+# Standalone agent private state
+.private/
+.env
+.venv/

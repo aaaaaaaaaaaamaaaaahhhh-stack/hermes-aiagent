@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/bystander_effect.mp3",
+  "sha256": "ce957c3e93d985cbed88948f1ea0dd3306f4d06f629dc4a3523d10f1241111b3"
+}

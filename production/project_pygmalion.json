@@ -1,0 +1,91 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8342852.mp4",
+      "duration": 6.0,
+      "scene": "Hook: Why did random kids become geniuses?",
+      "visual_role": "hook",
+      "shot_type": "close",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "The Pygmalion Effect \ud83e\udde0",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8458502.mp4",
+      "duration": 6.0,
+      "scene": "Explanation: Teachers told certain students were bloomers",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Intellectual Bloomers",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_3709518.mp4",
+      "duration": 6.0,
+      "scene": "Evidence: Students chosen entirely at random",
+      "visual_role": "evidence",
+      "shot_type": "medium",
+      "motion": "pan_left",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Chosen at Random",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8342852.mp4",
+      "duration": 6.0,
+      "scene": "Escalation: Teachers subconsciously changed treatment",
+      "visual_role": "escalation",
+      "shot_type": "close",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Subconscious Shift",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8458502.mp4",
+      "duration": 6.0,
+      "scene": "Escalation: More warmth, attention and feedback",
+      "visual_role": "escalation",
+      "shot_type": "medium",
+      "motion": "tracking",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Warmth & Attention",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_3709518.mp4",
+      "duration": 5.3,
+      "scene": "Payoff: Raising IQ scores through expectations",
+      "visual_role": "payoff",
+      "shot_type": "wide",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "Expectations Create Reality",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/pygmalion_narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/final_pygmalion_effect.mp4"
+}

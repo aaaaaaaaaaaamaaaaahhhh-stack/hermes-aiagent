@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/door_in_the_face_narration.mp3",
+  "sha256": "4daf4fdcf8de3000c2adcf4b1f97194937201b95a2dc1acc1f9f5350d22ee15f"
+}

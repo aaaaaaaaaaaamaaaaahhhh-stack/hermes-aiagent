@@ -1,0 +1,87 @@
+{
+  "version": 2,
+  "narration": {
+    "voice": "en-US-AndrewNeural",
+    "rate": "-6%",
+    "pitch": "+0Hz",
+    "volume": "+0%",
+    "sentence_pause_seconds": 0.28,
+    "paragraph_pause_seconds": 0.55,
+    "highpass_hz": 70,
+    "compressor": {
+      "threshold_db": -20,
+      "ratio": 2.0,
+      "attack_ms": 8,
+      "release_ms": 120,
+      "makeup": 1.0
+    }
+  },
+  "music": {
+    "default_mood": "cinematic",
+    "default_energy": 0.45,
+    "default_intensity": 0.5,
+    "default_tension": 0.4,
+    "default_atmosphere": "subtle documentary underscore",
+    "default_volume": 0.19,
+    "mood_volumes": {
+      "calm": 0.16,
+      "warm": 0.17,
+      "hopeful": 0.17,
+      "curious": 0.18,
+      "cinematic": 0.20,
+      "suspenseful": 0.17,
+      "dark": 0.16,
+      "energetic": 0.20
+    },
+    "selection_weights": {
+      "mood": 45,
+      "energy": 22,
+      "intensity": 16,
+      "tension": 17,
+      "atmosphere": 8,
+      "reuse_penalty": 2
+    },
+    "reuse_existing": true,
+    "allowed_formats": ["mp3", "wav", "ogg", "m4a", "aac", "flac"]
+  },
+  "ducking": {
+    "threshold": 0.035,
+    "ratio": 8,
+    "attack_ms": 18,
+    "release_ms": 420,
+    "makeup": 1,
+    "mix": 0.85
+  },
+  "sfx": {
+    "default_volume": 0.22,
+    "category_volumes": {
+      "whoosh": 0.18,
+      "transition": 0.16,
+      "impact": 0.17,
+      "hit": 0.16,
+      "riser": 0.15,
+      "reveal": 0.18,
+      "notification": 0.12,
+      "ambient": 0.10,
+      "suspense": 0.12,
+      "emphasis": 0.14
+    },
+    "default_fade_in": 0.03,
+    "default_fade_out": 0.15,
+    "minimum_gap_seconds": 0.45,
+    "maximum_collision_shift_seconds": 0.4
+  },
+  "fades": {
+    "music_in_seconds": 0.8,
+    "music_out_seconds": 1.6,
+    "master_in_seconds": 0.03,
+    "master_out_seconds": 0.08
+  },
+  "master": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "codec": "aac",
+    "bitrate": "192k",
+    "limiter_ceiling": 0.96
+  }
+}

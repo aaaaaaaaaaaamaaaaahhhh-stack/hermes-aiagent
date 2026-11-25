@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/decoy_narration.mp3",
+  "sha256": "eeaf8021574a0ef3130591bb7384512f27a4f0c6d541a26ca8c54cbfc415160f"
+}

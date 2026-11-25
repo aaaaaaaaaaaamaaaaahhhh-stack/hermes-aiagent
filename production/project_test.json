@@ -1,0 +1,21 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8458499.mp4",
+      "duration": 3.0,
+      "scene": "crowd in public",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "pan_left",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Everyone is watching you...",
+      "caption_style": "normal",
+      "emphasis": false
+    }
+  ],
+  "narration": "",
+  "music": "",
+  "output": "/home/hermis/hermes_youtube/production/spotlight_effect_test.mp4"
+}

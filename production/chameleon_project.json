@@ -1,0 +1,21 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_34913017.mp4",
+      "duration": 10.0,
+      "scene": "couple on date, romantic tension, flirting signals",
+      "visual_role": "hook",
+      "shot_type": "close",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "noticing the mirror",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/chameleon_narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/chameleon_chameleon_effect.mp4"
+}

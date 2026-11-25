@@ -1,0 +1,91 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_36656153.mp4",
+      "duration": 5.0,
+      "scene": "public place everyone on phones - the infinite scroll reality",
+      "visual_role": "hook",
+      "shot_type": "wide",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "",
+      "caption_style": "none",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_16356373.mp4",
+      "duration": 5.0,
+      "scene": "variable ratio reinforcement - slot machine psychology",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "variable ratio reinforcement",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_13931652.mp4",
+      "duration": 5.0,
+      "scene": "dopamine loop - notifications and reward anticipation",
+      "visual_role": "evidence",
+      "shot_type": "close",
+      "motion": "slow_push",
+      "reframe": "left",
+      "zoom": 1.05,
+      "transition": "dissolve",
+      "caption": "dopamine hit",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_13931652.mp4",
+      "duration": 4.0,
+      "scene": "check count - 58 to 186 times per day",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "58-186 checks daily",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_36656153.mp4",
+      "duration": 4.0,
+      "scene": "social cost - dystopic experiment nobody looking up",
+      "visual_role": "escalation",
+      "shot_type": "wide",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "nobody looking up",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_36656153.mp4",
+      "duration": 4.0,
+      "scene": "escape options - steps to break the cycle",
+      "visual_role": "payoff",
+      "shot_type": "medium",
+      "motion": "pan_right",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "turn off notifications",
+      "caption_style": "normal",
+      "emphasis": false
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/final_video.mp4"
+}

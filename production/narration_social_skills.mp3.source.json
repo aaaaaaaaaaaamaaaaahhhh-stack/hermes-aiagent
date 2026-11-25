@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/narration_social_skills.mp3",
+  "sha256": "6a994295bf31e8a1bbf99829325c747499f1eac20ecaf31a626cf9fad9a3ba52"
+}

@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/red_dot_narration.mp3",
+  "sha256": "8ed6be3e6e617f7bb99bb7fd23a655b414a59c9c70f9d3f3a2e34a0e4d1f5400"
+}

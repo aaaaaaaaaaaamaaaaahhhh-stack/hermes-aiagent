@@ -1,0 +1,63 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_39322559.mp4",
+      "duration": 5.0,
+      "scene": "Abstract movement",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.05,
+      "transition": "none",
+      "caption": "Do not blink.",
+      "caption_style": "normal",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_7101965.mp4",
+      "duration": 8.0,
+      "scene": "Abstract patterns",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "pan_right",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Your brain deletes reality.",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_7101967.mp4",
+      "duration": 6.0,
+      "scene": "Surreal transition",
+      "visual_role": "escalation",
+      "shot_type": "close",
+      "motion": "tilt",
+      "reframe": "center",
+      "zoom": 1.08,
+      "transition": "cut",
+      "caption": "Change Blindness.",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_7101969.mp4",
+      "duration": 6.0,
+      "scene": "Abstract final",
+      "visual_role": "payoff",
+      "shot_type": "medium",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Are you sure?",
+      "caption_style": "normal",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration_change_blindness.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/change_blindness_final.mp4"
+}

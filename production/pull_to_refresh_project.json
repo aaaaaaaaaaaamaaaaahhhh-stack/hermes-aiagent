@@ -1,0 +1,24 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_7824433.mp4",
+      "duration": 8.54,
+      "scene": "smartphone compulsion wound metaphor - first check",
+      "visual_role": "hook|explanation|evidence",
+      "shot_type": "close",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": null,
+      "caption_style": "none",
+      "emphasis": false
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/pull_to_refresh_narration.mp3",
+  "music": null,
+  "output": "/home/hermis/hermes_youtube/production/pull_to_refresh_final.mp4",
+  "topic": "smartphone addiction pull to refresh compulsion",
+  "title": "The Pull-to-Refresh Trap: How Your Phone Rewires Your Brain",
+  "description": "Smartphone addiction is a pattern of compulsive phone use that feels difficult to control, even when it interferes with sleep, work, school, relationships, or mental health. The pull-to-refresh mechanism exploits the same behavioral psychology as slot machines, creating a compulsion loop that's hard to break."
+}

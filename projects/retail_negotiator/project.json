@@ -1,0 +1,63 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_6144006.mp4",
+      "duration": 3.0,
+      "scene": "Retail counter, customer appearing naive.",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "The rehearsed act.",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8458698.mp4",
+      "duration": 3.0,
+      "scene": "Clerk observing, calm.",
+      "visual_role": "explanation",
+      "shot_type": "close",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Watching the mask.",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_7101967.mp4",
+      "duration": 3.0,
+      "scene": "Hands fidgeting nervously.",
+      "visual_role": "evidence",
+      "shot_type": "detail",
+      "motion": "handheld",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "The mask slips.",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_34268284.mp4",
+      "duration": 3.0,
+      "scene": "Customer reveal - mask dropped.",
+      "visual_role": "payoff",
+      "shot_type": "close",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Seen.",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/projects/retail_negotiator/narration.mp3",
+  "music": "/home/hermis/hermes_youtube/audio/music/dark/mixkit-cyberpunk-city-140.mp3",
+  "output": "/home/hermis/hermes_youtube/projects/retail_negotiator/final_retail_negotiator.mp4"
+}

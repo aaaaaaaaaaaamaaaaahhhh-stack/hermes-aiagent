@@ -1,0 +1,63 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8724418.mp4",
+      "duration": 4.0,
+      "scene": "Person working at desk",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Struggling with AI?",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_7277919.mp4",
+      "duration": 4.0,
+      "scene": "Hands working on tech/keyboard",
+      "visual_role": "explanation",
+      "shot_type": "close",
+      "motion": "pan_right",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "Master the principles.",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_7116737.mp4",
+      "duration": 3.0,
+      "scene": "Abstract tech motion",
+      "visual_role": "evidence",
+      "shot_type": "environmental",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "Prompting is key.",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_19474117.mp4",
+      "duration": 4.0,
+      "scene": "Person confident using laptop",
+      "visual_role": "payoff",
+      "shot_type": "medium",
+      "motion": "tracking",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Master every tool.",
+      "caption_style": "normal",
+      "emphasis": false
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration_ai_tools.mp3",
+  "music": "",
+  "output": "/home/hermis/hermes_youtube/production/ai_tools.mp4"
+}

@@ -1,0 +1,63 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_9496956.mp4",
+      "duration": 4.0,
+      "scene": "Attractive couple talking, establishing connection",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "The Pratfall Effect",
+      "caption_style": "normal",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_19901707.mp4",
+      "duration": 4.0,
+      "scene": "Person spilling something, the 'pratfall'",
+      "visual_role": "explanation",
+      "shot_type": "close",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Why small mistakes make you likable",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_6533038.mp4",
+      "duration": 4.0,
+      "scene": "Confident person smiling and interacting",
+      "visual_role": "evidence",
+      "shot_type": "medium",
+      "motion": "pan_left",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Don't be perfect, be human",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_6535049.mp4",
+      "duration": 4.0,
+      "scene": "Natural, laughing people",
+      "visual_role": "payoff",
+      "shot_type": "medium",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "Your flaws are your charm",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration_pratfall.mp3",
+  "music": "/home/hermis/hermes_youtube/production/music_placeholder.mp3",
+  "output": "/home/hermis/hermes_youtube/production/pratfall_effect_short.mp4"
+}

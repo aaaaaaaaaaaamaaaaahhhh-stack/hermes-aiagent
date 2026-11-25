@@ -1,0 +1,63 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_6866753.mp4",
+      "duration": 4.0,
+      "scene": "Abstract mysterious background",
+      "visual_role": "hook",
+      "shot_type": "environmental",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Remembering...",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_6491692.mp4",
+      "duration": 4.0,
+      "scene": "People appearing confused",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "handheld",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "Is it real?",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_33718458.mp4",
+      "duration": 3.0,
+      "scene": "Abstract glitchy movement",
+      "visual_role": "evidence",
+      "shot_type": "detail",
+      "motion": "pan_left",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "The Mandela Effect",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_39425786.mp4",
+      "duration": 4.0,
+      "scene": "Abstract swirling motion",
+      "visual_role": "payoff",
+      "shot_type": "environmental",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "What is real?",
+      "caption_style": "normal",
+      "emphasis": false
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration_mandela.mp3",
+  "music": "",
+  "output": "/home/hermis/hermes_youtube/production/mandela_effect.mp4"
+}

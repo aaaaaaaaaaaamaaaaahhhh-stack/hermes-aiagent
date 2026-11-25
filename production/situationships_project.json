@@ -1,0 +1,77 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8078873.mp4",
+      "duration": 10.0,
+      "scene": "Opening: feeling of being in an undefined relationship, texting without labels - HOOK SCENE",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": null,
+      "caption_style": "none",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_10373928.mp4",
+      "duration": 8.0,
+      "scene": "Couple on dates - going out, having fun - showing the connection",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": null,
+      "caption_style": "none",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_15440318.mp4",
+      "duration": 8.0,
+      "scene": "Phone dating apps, swiping - choice overload",
+      "visual_role": "evidence",
+      "shot_type": "medium_close",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "choice overload",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_16356373.mp4",
+      "duration": 8.0,
+      "scene": "Anxiety and waiting for text messages - emotional escalation",
+      "visual_role": "escalation",
+      "shot_type": "close",
+      "motion": "handheld",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": null,
+      "caption_style": "none",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_10378619.mp4",
+      "duration": 8.0,
+      "scene": "Walking away, moving on from undefined relationship - payoff",
+      "visual_role": "payoff",
+      "shot_type": "medium",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": null,
+      "caption_style": "none",
+      "emphasis": false
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/situationships_narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/situationships_final.mp4"
+}

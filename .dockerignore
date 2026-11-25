@@ -1,0 +1,7 @@
+# Build context only needs the small files used by the Dockerfile. Runtime
+# source, media, and state are bind-mounted by docker-compose.yml.
+*
+!Dockerfile
+!requirements-cloudshell.txt
+!cloudshell/
+!cloudshell/docker-entrypoint.sh

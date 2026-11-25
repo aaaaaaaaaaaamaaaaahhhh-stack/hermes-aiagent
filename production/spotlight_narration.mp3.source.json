@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/spotlight_narration.mp3",
+  "sha256": "8c9cde3f5b5c355846a047cb891facf87645d101931a200dc63abd864a3d7249"
+}

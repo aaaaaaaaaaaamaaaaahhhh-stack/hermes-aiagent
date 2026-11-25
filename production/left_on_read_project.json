@@ -1,0 +1,77 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_3709517.mp4",
+      "duration": 6.0,
+      "scene": "Opening hook: anticipation and phone checking",
+      "visual_role": "hook",
+      "shot_type": "close",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "Why we check phones obsessively",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_16356373.mp4",
+      "duration": 8.0,
+      "scene": "Explanation: the waiting period and dopamine loops",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "Unpredictable reward schedules",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_13326143.mp4",
+      "duration": 7.0,
+      "scene": "Evidence: social pain and rejection processing",
+      "visual_role": "evidence",
+      "shot_type": "close",
+      "motion": "pan_right",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "Left on read triggers social pain",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_15689210.mp4",
+      "duration": 7.0,
+      "scene": "Escalation: the double-text trap and rumination",
+      "visual_role": "escalation",
+      "shot_type": "close",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "Replaying every word",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_13931652.mp4",
+      "duration": 7.0,
+      "scene": "Payoff: recognizing the mechanism and letting go",
+      "visual_role": "payoff",
+      "shot_type": "medium",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "Your peace of mind comes first",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/left_on_read_narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/left_on_read_video.mp4"
+}

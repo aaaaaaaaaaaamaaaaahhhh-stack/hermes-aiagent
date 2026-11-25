@@ -1,0 +1,62 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_9496956.mp4",
+      "duration": 15.0,
+      "scene": "Introduction to scarcity heuristic and human desire",
+      "visual_role": "hook",
+      "shot_type": "close",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "Why do you want what is rare?",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_9588766.mp4",
+      "duration": 15.0,
+      "scene": "Artificial urgency and loss aversion",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "Loss aversion triggers panic",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_9496956.mp4",
+      "duration": 15.0,
+      "scene": "Effort justification and valuing hard-to-obtain prizes",
+      "visual_role": "evidence",
+      "shot_type": "medium",
+      "motion": "pan_right",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "Struggle creates perceived value",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_9588766.mp4",
+      "duration": 15.264,
+      "scene": "Forbidden fruit effect and conclusion",
+      "visual_role": "payoff",
+      "shot_type": "close",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "Outsmart your own impulses",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration.mp3",
+  "output": "/home/hermis/hermes_youtube/production/final_scarcity_heuristic.mp4"
+}

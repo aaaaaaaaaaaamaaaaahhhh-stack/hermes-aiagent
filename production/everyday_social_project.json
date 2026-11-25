@@ -1,0 +1,77 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_10211612.mp4",
+      "duration": 5.0,
+      "scene": "everyday social behavior - people in public spaces",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "",
+      "caption_style": "none",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_10373928.mp4",
+      "duration": 5.0,
+      "scene": "social interaction and connection",
+      "visual_role": "explanation",
+      "shot_type": "close",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "human connection",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_10378619.mp4",
+      "duration": 4.0,
+      "scene": "variable social dynamics",
+      "visual_role": "evidence",
+      "shot_type": "medium",
+      "motion": "slow_push",
+      "reframe": "left",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "changing dynamics",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_13931652.mp4",
+      "duration": 4.0,
+      "scene": "communication patterns in daily life",
+      "visual_role": "explanation",
+      "shot_type": "close",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "daily interactions",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_13736569.mp4",
+      "duration": 4.0,
+      "scene": "escaping over-explaining cycle",
+      "visual_role": "payoff",
+      "shot_type": "medium",
+      "motion": "pan_right",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "break the cycle",
+      "caption_style": "normal",
+      "emphasis": false
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration.mp3",
+  "music": "",
+  "output": "/home/hermis/hermes_youtube/production/everyday_social_short.mp4"
+}

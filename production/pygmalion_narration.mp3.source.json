@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/pygmalion_narration.mp3",
+  "sha256": "839e49b61423978b9c3368a41807731df9f405dc0435ae17c5b01dec1b95dbb0"
+}

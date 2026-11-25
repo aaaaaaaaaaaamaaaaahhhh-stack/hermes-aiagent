@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/ghosting_narration.mp3",
+  "sha256": "9674df89ec2d7e84d2383c85623ea6ca2c1cfffa81fc1d85e8c33e40b8ae062c"
+}

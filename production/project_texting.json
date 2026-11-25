@@ -1,0 +1,77 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_11698130.mp4",
+      "duration": 6.0,
+      "scene": "person checking phone awaiting response",
+      "visual_role": "hook",
+      "shot_type": "close",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "Waiting...",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_13931652.mp4",
+      "duration": 8.0,
+      "scene": "adult couple on date, phone present, romantic tension",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "tracking",
+      "reframe": "left",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "Romantic tension",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_34913017.mp4",
+      "duration": 15.0,
+      "scene": "close-up: person texting, anxiety, digital communication",
+      "visual_role": "evidence",
+      "shot_type": "close",
+      "motion": "handheld",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "Dopamine loop",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_13326143.mp4",
+      "duration": 10.0,
+      "scene": "person looking at phone, conflicted, digital decision",
+      "visual_role": "escalation",
+      "shot_type": "medium",
+      "motion": "slow_push",
+      "reframe": "right",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "To reply... or not?",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_16356373.mp4",
+      "duration": 12.0,
+      "scene": "woman waiting by phone, anxiety, modern relationships",
+      "visual_role": "payoff",
+      "shot_type": "medium",
+      "motion": "tilt",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "The texting trap",
+      "caption_style": "normal",
+      "emphasis": false
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/final_video.mp4"
+}

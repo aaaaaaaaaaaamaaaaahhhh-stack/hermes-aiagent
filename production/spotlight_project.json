@@ -1,0 +1,63 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8458601.mp4",
+      "duration": 5.0,
+      "scene": "nervous person in public",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "handheld",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Everyone is watching you...",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8724414.mp4",
+      "duration": 5.0,
+      "scene": "busy city crowd",
+      "visual_role": "explanation",
+      "shot_type": "wide",
+      "motion": "pan_left",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "The Spotlight Effect is lying to you.",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8458586.mp4",
+      "duration": 5.0,
+      "scene": "person looking at phone in crowd",
+      "visual_role": "evidence",
+      "shot_type": "close",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "No one is paying attention.",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8458490.mp4",
+      "duration": 5.0,
+      "scene": "person relieved smiling",
+      "visual_role": "payoff",
+      "shot_type": "medium",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Be yourself.",
+      "caption_style": "normal",
+      "emphasis": false
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration_mandela.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music_48k.mp3",
+  "output": "/home/hermis/hermes_youtube/production/final_spotlight_video.mp4"
+}

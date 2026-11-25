@@ -1,0 +1,49 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_9187815.mp4",
+      "duration": 5.0,
+      "scene": "A confident person talking.",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "Perfect people are boring",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_19901707.mp4",
+      "duration": 4.0,
+      "scene": "A person spilling a drink or fumbling.",
+      "visual_role": "evidence",
+      "shot_type": "close",
+      "motion": "handheld",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "The Pratfall Effect",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_9496956.mp4",
+      "duration": 5.0,
+      "scene": "Romantic couple laughing together.",
+      "visual_role": "payoff",
+      "shot_type": "medium",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "Vulnerability = Connection",
+      "caption_style": "normal",
+      "emphasis": false
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/pratfall_narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/final_pratfall_effect_v2.mp4"
+}

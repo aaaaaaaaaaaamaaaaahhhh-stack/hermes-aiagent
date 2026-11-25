@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "channels": [
+    {
+      "channel_id": "UC40XwqLiF_lS5EetCtZsgxw",
+      "channel_name": "Unlock The Mind",
+      "approved": true,
+      "enabled": true
+    },
+    {
+      "channel_id": "UCY5LXxeDPXfFc9gruSe_FXQ",
+      "channel_name": "Unmasked Perspectives By Akshat",
+      "approved": true,
+      "enabled": true
+    },
+    {
+      "channel_id": "UC7f9UF5LJuogvxfQ2mBvwPw",
+      "channel_name": "LetUsDecode",
+      "approved": true,
+      "enabled": true
+    }
+  ]
+}

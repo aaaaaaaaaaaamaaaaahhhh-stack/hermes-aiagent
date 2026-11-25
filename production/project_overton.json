@@ -1,0 +1,63 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8066973.mp4",
+      "duration": 7.5,
+      "scene": "Person looking at phone screen with anxiety",
+      "visual_role": "hook",
+      "shot_type": "close",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "THE CREEPING COMMITMENT TRAP",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_9063074.mp4",
+      "duration": 15.0,
+      "scene": "Office desk working late burnout",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "pan_left",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "INCREMENTAL CONCESSIONS",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_4777892.mp4",
+      "duration": 15.0,
+      "scene": "Couple arguing and emotional tension",
+      "visual_role": "evidence",
+      "shot_type": "medium",
+      "motion": "handheld",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "BOUNDARY EROSION",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_34913017.mp4",
+      "duration": 9.16,
+      "scene": "Reclaiming personal autonomy",
+      "visual_role": "payoff",
+      "shot_type": "wide",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "RECLAIM YOUR BOUNDARIES",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration_overton.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/final_overton_window.mp4"
+}

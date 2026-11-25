@@ -1,0 +1,49 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8458586.mp4",
+      "duration": 5.0,
+      "scene": "Person feeling nervous in a public space",
+      "visual_role": "hook",
+      "shot_type": "close",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "The Spotlight Effect",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_39569280.mp4",
+      "duration": 5.0,
+      "scene": "Crowded city street movement",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "You're the main character in your head",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_8458586.mp4",
+      "duration": 6.0,
+      "scene": "Close-up of person relaxing",
+      "visual_role": "payoff",
+      "shot_type": "close",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Everyone is too busy to notice",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/spotlight_narration.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music.mp3",
+  "output": "/home/hermis/hermes_youtube/production/spotlight_effect_final.mp4"
+}

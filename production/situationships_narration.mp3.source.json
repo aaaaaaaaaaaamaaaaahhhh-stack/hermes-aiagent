@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/situationships_narration.mp3",
+  "sha256": "1dc4661ce7e2372d302364ccfceadfbbc3402d72cb4cb40f6e30d20aeeb885b1"
+}

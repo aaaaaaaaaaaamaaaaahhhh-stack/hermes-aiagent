@@ -1,0 +1,6 @@
+{
+  "provider": "edge-tts",
+  "voice": "en-US-AndrewNeural",
+  "output": "/home/hermis/hermes_youtube/production/narration_zeigarnik.mp3",
+  "sha256": "23837fc70c0662e81481b2ea8a4ebd31876301ec0d5133bfb1097d37e4b0e10c"
+}

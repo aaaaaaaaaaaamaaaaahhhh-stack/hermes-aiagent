@@ -1,0 +1,77 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_6611951.mp4",
+      "duration": 6.0,
+      "scene": "Close-up of hand rapidly scrolling social media feed",
+      "visual_role": "hook",
+      "shot_type": "close",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.05,
+      "transition": "cut",
+      "caption": "YOUR PHONE IS A SLOT MACHINE",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_9807887.mp4",
+      "duration": 7.5,
+      "scene": "Flashing lights of a casino slot machine",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "TRIGGER ONE VARIABLE REWARDS",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_6598883.mp4",
+      "duration": 7.5,
+      "scene": "Person in dark room endlessly scrolling on phone",
+      "visual_role": "evidence",
+      "shot_type": "medium",
+      "motion": "tracking",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "TRIGGER TWO NO STOPPING CUES",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_7100952.mp4",
+      "duration": 7.5,
+      "scene": "Woman smiling looking at phone notification",
+      "visual_role": "escalation",
+      "shot_type": "close",
+      "motion": "handheld",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "TRIGGER THREE MICRO VALIDATION",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_12893527.mp4",
+      "duration": 6.6,
+      "scene": "Man putting phone down on desk to focus",
+      "visual_role": "payoff",
+      "shot_type": "action",
+      "motion": "pan_left",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "TURN SCREEN TO GRAYSCALE",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration_slot_machine.mp3",
+  "music": "/home/hermis/hermes_youtube/audio/music/dark/mixkit-cyberpunk-city-140.mp3",
+  "output": "/home/hermis/hermes_youtube/production/slot_machine_effect_final.mp4"
+}

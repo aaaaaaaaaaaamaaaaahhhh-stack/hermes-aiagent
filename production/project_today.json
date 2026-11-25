@@ -1,0 +1,77 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_10211612.mp4",
+      "duration": 8.0,
+      "scene": "entering a room with confident body language",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "Walk in with confidence",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_12893527.mp4",
+      "duration": 8.0,
+      "scene": "approaching someone after 3-second eye contact",
+      "visual_role": "explanation",
+      "shot_type": "close",
+      "motion": "pan_left",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "The 3-second window",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_10373928.mp4",
+      "duration": 8.0,
+      "scene": "active listening with nodding and reactions",
+      "visual_role": "evidence",
+      "shot_type": "medium",
+      "motion": "tilt",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Listen actively",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_15440318.mp4",
+      "duration": 8.0,
+      "scene": "phone put away during conversation",
+      "visual_role": "escalation",
+      "shot_type": "close",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "Phone away, full attention",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_19901707.mp4",
+      "duration": 8.0,
+      "scene": "remembering a detail from earlier conversation",
+      "visual_role": "payoff",
+      "shot_type": "close",
+      "motion": "pan_right",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "fade",
+      "caption": "Remember small details",
+      "caption_style": "normal",
+      "emphasis": false
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/today_narration.mp3",
+  "output": "/home/hermis/hermes_youtube/production/today_final_video.mp4",
+  "downloaded_vertical_clip": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_10211612.mp4"
+}

@@ -1,0 +1,63 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_37215129.mp4",
+      "duration": 7.0,
+      "scene": "People passing by, ignoring an incident",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "pan_left",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "none",
+      "caption": "Why would no one help?",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_18503891.mp4",
+      "duration": 7.0,
+      "scene": "Confused individual looking for someone else to act",
+      "visual_role": "explanation",
+      "shot_type": "close",
+      "motion": "handheld",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Diffusion of responsibility",
+      "caption_style": "normal",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_37215129.mp4",
+      "duration": 8.0,
+      "scene": "Another crowd shot, illustrating collective inaction",
+      "visual_role": "evidence",
+      "shot_type": "wide",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Someone else will call 911.",
+      "caption_style": "emphasis",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_18503891.mp4",
+      "duration": 8.0,
+      "scene": "Action shot (simulated by looking directly at camera)",
+      "visual_role": "payoff",
+      "shot_type": "close",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "dissolve",
+      "caption": "Point and direct. Call for help.",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/bystander_narration.mp3",
+  "music": "/home/hermis/hermes_youtube/assets/bg_empty.mp3",
+  "output": "/home/hermis/hermes_youtube/production/final_bystander_effect.mp4"
+}

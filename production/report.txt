@@ -1,0 +1,17 @@
+PRODUCTION_STATUS=COMPLETE
+FINAL_VIDEO_PATH=/home/hermis/hermes_youtube/production/final_video.mp4
+CONTENT_COMPLETENESS=PASS
+HOOK_AUDIT=PASS
+TOPIC_DEMAND=UNVERIFIED
+VIDIQ_RESEARCH_STATUS=UNAVAILABLE
+PROMISED_ITEMS=5
+DELIVERED_ITEMS=5
+GROWTH_HYPOTHESIS=Relatable texting/dating psychology Shorts with clear communication insights will achieve above-average stayed-to-watch because they address a universal modern experience with identifiable psychological mechanisms (dopamine loops, variable reward schedules). Viewers who stay will recognize the pattern and reflect on their own behavior, increasing share potential.
+WHY_VIEWERS_WOULD_CARE=Almost everyone with dating experience has checked their phone waiting for a response and wondered about reply timing. The Short exposes the psychological trap (variable reward/dopamine) and offers clarity: consistent communication builds security while unpredictable responses create anxiety. Viewers gain both insight and permission to stop playing games.
+SELECTED_HOOK=You're checking your phone. Again. 37 minutes since the last message. You debating whether to reply immediately... or wait an hour to "play it cool." Visual: close-up of person checking phone, waiting... on-screen text: "Waiting..."
+UPLOAD_STATUS=SCHEDULED
+VIDEO_ID=1fRX2DojlSw
+SCHEDULED_PUBLISH_TIME=2026-11-13T18:00:00+03:00
+NARRATION_PROVIDER=edge-tts
+NARRATION_VOICE=en-US-AndrewNeural
+DOWNLOADED_VERTICAL_CLIP=/home/hermis/hermes_youtube/growth_workspace/footage/pexels_3922460.mp4

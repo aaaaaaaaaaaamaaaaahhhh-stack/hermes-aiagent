@@ -1,0 +1,91 @@
+{
+  "clips": [
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_7938982.mp4",
+      "duration": 4.0,
+      "scene": "Opening hook - abstract attention visual",
+      "visual_role": "hook",
+      "shot_type": "medium",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "You cant trust your eyes",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_5427613.mp4",
+      "duration": 4.0,
+      "scene": "Brain hiding things - visual metaphor",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Your brain hides things from you",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_13962379.mp4",
+      "duration": 5.0,
+      "scene": "Basketball game experiment",
+      "visual_role": "evidence",
+      "shot_type": "wide",
+      "motion": "static",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "Famous experiment - count the passes",
+      "caption_style": "normal",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_5427613.mp4",
+      "duration": 6.0,
+      "scene": "The gorilla that was not seen",
+      "visual_role": "escalation",
+      "shot_type": "medium",
+      "motion": "handheld",
+      "reframe": "center",
+      "zoom": 1.02,
+      "transition": "cut",
+      "caption": "Half never saw the gorilla",
+      "caption_style": "emphasis",
+      "emphasis": true
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_7938982.mp4",
+      "duration": 6.0,
+      "scene": "Brain filtering mechanism",
+      "visual_role": "explanation",
+      "shot_type": "medium",
+      "motion": "slow_push",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "",
+      "caption_style": "none",
+      "emphasis": false
+    },
+    {
+      "path": "/home/hermis/hermes_youtube/growth_workspace/footage/pexels_13962379.mp4",
+      "duration": 8.0,
+      "scene": "Closing - attention conclusion",
+      "visual_role": "payoff",
+      "shot_type": "wide",
+      "motion": "slow_pull",
+      "reframe": "center",
+      "zoom": 1.0,
+      "transition": "cut",
+      "caption": "You dont experience what you dont notice",
+      "caption_style": "emphasis",
+      "emphasis": true
+    }
+  ],
+  "narration": "/home/hermis/hermes_youtube/production/narration_gorilla_48k.mp3",
+  "music": "/home/hermis/hermes_youtube/production/background_music_48k.mp3",
+  "output": "/home/hermis/hermes_youtube/production/gorilla_effect.mp4"
+}
