@@ -6,6 +6,8 @@ import json
 import os
 import sys
 import tempfile
+import uuid
+from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -13,6 +15,7 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 from publishing_coordinator import PublishingCoordinator
+from daily_upload_ledger import DailyLedgerError, DailyUploadLedger
 
 
 BASE = Path(__file__).resolve().parent / ".private" / "youtube"
@@ -127,6 +130,10 @@ def schedule_video(
     tags = clean_tags
     if publish_at is None:
         raise ValueError("publish_at is required")
+    parsed_publish_at = (publish_at if isinstance(publish_at, datetime)
+                         else datetime.fromisoformat(str(publish_at).replace("Z", "+00:00")))
+    if parsed_publish_at.tzinfo is None:
+        raise ValueError("publish_at must include a timezone")
 
     youtube = get_youtube()
 
@@ -165,15 +172,57 @@ def schedule_video(
         resume_schedule=resume_schedule,
     )
     digest = file_sha256(video_path)
-    return coordinator.schedule(
-        digest=digest,
-        video_path=video_path,
-        title=title,
-        description=description,
-        tags=tags or [],
-        publish_at=publish_at,
-        category_id=category_id,
-    )
+    run_id = os.environ.get("HERMES_DAILY_RUN_ID") or f"direct-{uuid.uuid4()}"
+    day = os.environ.get("HERMES_DAILY_UPLOAD_DATE") or DailyUploadLedger.day_key()
+    try:
+        datetime.strptime(day, "%Y-%m-%d")
+    except ValueError as exc:
+        raise DailyLedgerError("HERMES_DAILY_UPLOAD_DATE must be an ISO Nepal date") from exc
+    ledger = DailyUploadLedger(BASE)
+    with ledger.upload_lock():
+        recent = recent_channel_videos(youtube)
+        current = ledger.entry(day)
+        baseline_ids = (current.get("baseline_video_ids", []) if current
+                        and current.get("run_id") == run_id else
+                        [str(video["id"]) for video in recent if video.get("id")])
+        ledger.begin_upload(day, run_id, baseline_ids, {
+            "artifact_sha256": digest,
+            "video_path": str(video_path),
+            "title": title,
+            "description": description,
+            "publish_at": (publish_at.isoformat() if hasattr(publish_at, "isoformat") else str(publish_at)),
+        })
+        try:
+            video_id = coordinator.schedule(
+                digest=digest,
+                video_path=video_path,
+                title=title,
+                description=description,
+                tags=tags or [],
+                publish_at=publish_at,
+                category_id=category_id,
+            )
+            confirmed = get_video(video_id)
+            expected = coordinator._date(publish_at, PUBLISH_TIMEZONE)
+            if (not confirmed or confirmed.get("id") != video_id
+                    or not coordinator._scheduled(confirmed, expected)
+                    or not coordinator._same_metadata(confirmed, title, description)):
+                ledger.mark_uncertain(day, run_id,
+                    "scheduler returned an ID but YouTube did not confirm matching metadata and schedule",
+                    [video_id])
+                raise RuntimeError("YouTube did not confirm the scheduled video by ID")
+            ledger.mark_succeeded(day, run_id, video_id, {
+                "source": "YouTube videos.list by returned video ID",
+                "privacy_status": (confirmed.get("status") or {}).get("privacyStatus"),
+                "publish_at": (confirmed.get("status") or {}).get("publishAt"),
+            })
+            return video_id
+        except Exception as exc:
+            current = ledger.entry(day)
+            if current and current.get("status") == "uploading":
+                ledger.mark_uncertain(day, run_id,
+                    f"scheduler raised {type(exc).__name__} after the daily upload was reserved")
+            raise
 
 
 def _schedule_video_locked(video_path, title, description, publish_at, tags, category_id="22"):

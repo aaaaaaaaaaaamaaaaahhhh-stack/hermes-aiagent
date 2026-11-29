@@ -1,0 +1,125 @@
+name: Daily YouTube automation
+
+on:
+  schedule:
+    - cron: "15 0 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Run a safe readiness check or production
+        type: choice
+        options:
+          - dry-run
+          - production
+        default: dry-run
+        required: true
+
+concurrency:
+  group: daily-youtube-existing-codespace
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  daily-youtube:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      GH_TOKEN: ${{ secrets.CODESPACES_TOKEN }}
+      CODESPACE_NAME: ${{ vars.HERMES_CODESPACE_NAME }}
+      DAILY_YOUTUBE_ENABLED: ${{ vars.DAILY_YOUTUBE_ENABLED }}
+      RUN_MODE: ${{ github.event_name == 'schedule' && 'production' || inputs.mode }}
+    steps:
+      - name: Start or connect to the existing Codespace and run Hermes
+        shell: bash
+        timeout-minutes: 235
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "${GH_TOKEN:-}" ]]; then
+            echo "Missing Actions secret CODESPACES_TOKEN." >&2
+            exit 2
+          fi
+          if [[ -z "${CODESPACE_NAME:-}" ]]; then
+            echo "Missing Actions variable HERMES_CODESPACE_NAME." >&2
+            exit 2
+          fi
+          if [[ "${RUN_MODE:-}" != "production" && "${RUN_MODE:-}" != "dry-run" ]]; then
+            echo "Unsupported run mode." >&2
+            exit 2
+          fi
+          if [[ "$RUN_MODE" == "production" && "${DAILY_YOUTUBE_ENABLED:-}" != "true" ]]; then
+            echo "Production is disabled. Set Actions variable DAILY_YOUTUBE_ENABLED=true after setup." >&2
+            exit 2
+          fi
+
+          started_by_workflow=false
+          stop_if_started() {
+            rc=$?
+            if [[ "$started_by_workflow" == "true" ]]; then
+              if ! gh api --silent -X POST "/user/codespaces/${CODESPACE_NAME}/stop" >/dev/null 2>&1; then
+                echo "Warning: this workflow started the Codespace but could not stop it." >&2
+              fi
+            fi
+            exit "$rc"
+          }
+          trap stop_if_started EXIT
+
+          info="$(gh api "/user/codespaces/${CODESPACE_NAME}")"
+          repository="$(jq -r '.repository.full_name // empty' <<<"$info")"
+          state="$(jq -r '.state // empty' <<<"$info")"
+          if [[ "${repository,,}" != "${GITHUB_REPOSITORY,,}" ]]; then
+            echo "Configured Codespace does not belong to this repository." >&2
+            exit 2
+          fi
+          case "$state" in
+            Available)
+              ;;
+            Shutdown|Stopped)
+              start_response="$(gh api --include -X POST "/user/codespaces/${CODESPACE_NAME}/start")"
+              start_status="$(sed -n '1s#^HTTP/[^ ]* \([0-9][0-9][0-9]\).*#\1#p' <<<"$start_response")"
+              case "$start_status" in
+                200) started_by_workflow=true ;;
+                304) started_by_workflow=false ;;
+                *) echo "Codespace start request returned an unexpected status." >&2; exit 2 ;;
+              esac
+              ;;
+            Starting|Queued|Provisioning)
+              ;;
+            *)
+              echo "Codespace is in unsupported state: $state" >&2
+              exit 2
+              ;;
+          esac
+
+          ready=false
+          for _ in $(seq 1 40); do
+            state="$(gh api "/user/codespaces/${CODESPACE_NAME}" --jq '.state')"
+            if [[ "$state" == "Available" ]]; then
+              ready=true
+              break
+            fi
+            if [[ "$state" != "Starting" && "$state" != "Queued" && "$state" != "Provisioning" && "$state" != "Shutdown" && "$state" != "Stopped" ]]; then
+              echo "Codespace failed to reach Available state: $state" >&2
+              exit 2
+            fi
+            sleep 15
+          done
+          if [[ "$ready" != "true" ]]; then
+            echo "Timed out waiting for the existing Codespace to start." >&2
+            exit 2
+          fi
+
+          # Sync only reviewed code files. Do not copy .env, .private, media, or runtime state.
+          for file in daily_upload_ledger.py publishing_coordinator.py youtube_scheduler.py scripts/daily_youtube.py; do
+            encoded="$(gh api "/repos/${GITHUB_REPOSITORY}/contents/${file}?ref=${GITHUB_SHA}" --jq '.content')"
+            printf '%s' "$encoded" | base64 --decode | gh codespace ssh --codespace "$CODESPACE_NAME" -- "mkdir -p '/workspace/$(dirname "$file")' && cat > '/workspace/$file'"
+          done
+
+          if [[ "$RUN_MODE" == "production" ]]; then
+            remote_mode=--run
+          else
+            remote_mode=--check
+          fi
+          remote_command="cd /workspace && if [ -x .venv/bin/python ]; then py=.venv/bin/python; else py=python3; fi && PYTHONDONTWRITEBYTECODE=1 \"\$py\" scripts/daily_youtube.py $remote_mode"
+          gh codespace ssh --codespace "$CODESPACE_NAME" -- "$remote_command"

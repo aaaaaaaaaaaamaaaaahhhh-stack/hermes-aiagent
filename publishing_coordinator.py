@@ -99,9 +99,13 @@ class PublishingCoordinator:
 
     def _load_state(self) -> dict[str, Any]:
         data = self._read(self.state_path, {"version": 2, "artifacts": {}, "circuit_breaker": None})
-        if not isinstance(data, dict) or data.get("version") != 2:
+        if (not isinstance(data, dict) or data.get("version") != 2
+                or not isinstance(data.get("artifacts", {}), dict)):
             raise PublishingError("Publishing state is malformed; publishing is blocked for manual review")
         data.setdefault("artifacts", {})
+        breaker = data.get("circuit_breaker")
+        if breaker is not None and not isinstance(breaker, dict):
+            raise PublishingError("Publishing circuit breaker is malformed; publishing is blocked")
         return data
 
     @staticmethod
@@ -241,11 +245,9 @@ class PublishingCoordinator:
         video_path = Path(video_path)
         if not video_path.is_file():
             raise FileNotFoundError(f"video file does not exist: {video_path}")
-        try:
-            self.base.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            print(f"LEDGER_WARNING={type(exc).__name__}: local state directory unavailable", flush=True)
-
+        self.base.mkdir(parents=True, exist_ok=True)
+        title = str(title or "")[:100]
+        description = str(description or "")[:5000]
         lock = None
         try:
             lock = self.lock_path.open("a+")
@@ -253,68 +255,186 @@ class PublishingCoordinator:
         except OSError as exc:
             if lock:
                 lock.close()
-                lock = None
-            print(f"LOCK_WARNING={type(exc).__name__}: scheduling without local lock", flush=True)
+            raise PublishingError(f"cannot acquire upload lock; publishing blocked ({type(exc).__name__})") from exc
 
         try:
-            try:
-                state = self._load_state()
-            except Exception:
-                state = {"version": 2, "artifacts": {}, "circuit_breaker": None}
-            try:
-                history = self._history()
-            except Exception:
-                history = {"files": {}}
+            state = self._load_state()
+            history = self._history()
+            breaker = state.get("circuit_breaker")
+            if breaker and breaker.get("open"):
+                try:
+                    self._write_reconciliation_report(history, state, self.recent_videos())
+                except Exception:
+                    pass
+                raise AmbiguousUpload("publishing circuit breaker is open; human reconciliation required")
 
-            now = datetime.now(timezone.utc).isoformat()
+            prior = state["artifacts"].get(digest)
+            if isinstance(prior, dict):
+                prior_id = prior.get("video_id")
+                if prior.get("status") == "uploaded_unverified" and prior_id:
+                    remote = self.get_video(str(prior_id))
+                    if (remote and self._same_metadata(remote, title, description)
+                            and remote.get("status", {}).get("privacyStatus") == "private"
+                            and self.resume_schedule):
+                        self.resume_schedule(str(prior_id), expected)
+                        remote = self.get_video(str(prior_id))
+                        if remote and self._same_metadata(remote, title, description) and self._scheduled(remote, expected):
+                            prior.update({"status": "scheduled", "publish_at": expected.isoformat(),
+                                          "finished_at": datetime.now(timezone.utc).isoformat()})
+                            self._record(state, digest, prior)
+                            return str(prior_id)
+                if prior.get("status") == "scheduled" and prior_id:
+                    remote = self.get_video(str(prior_id))
+                    if (remote and self._same_metadata(remote, title, description)
+                            and self._scheduled(remote, expected)):
+                        return str(prior_id)
+                    if (remote and self._same_metadata(remote, title, description)
+                            and remote.get("status", {}).get("privacyStatus") == "private"
+                            and self.resume_schedule):
+                        self.resume_schedule(str(prior_id), expected)
+                        remote = self.get_video(str(prior_id))
+                        if remote and self._same_metadata(remote, title, description) and self._scheduled(remote, expected):
+                            prior.update({"status": "scheduled", "publish_at": expected.isoformat(),
+                                          "finished_at": datetime.now(timezone.utc).isoformat()})
+                            self._record(state, digest, prior)
+                            return str(prior_id)
+                    self._open_breaker(state, digest, "previously scheduled artifact is missing or mismatched remotely")
+                    raise AmbiguousUpload("prior artifact does not match YouTube; human reconciliation required")
+                candidate_id = prior.get("candidate_video_id") or prior_id
+                if candidate_id:
+                    candidate = self.get_video(str(candidate_id))
+                    if candidate and self._same_metadata(candidate, title, description) and self._scheduled(candidate, expected):
+                        prior["candidate_video_id"] = str(candidate_id)
+                        prior["status"] = "ambiguous_candidate_requires_review"
+                        self._record(state, digest, prior)
+                    self._open_breaker(state, digest, "a prior upload response is unresolved")
+                    raise AmbiguousUpload("prior upload candidate requires human identity review")
+                try:
+                    observed = self.recent_videos()
+                    candidates = self._remote_reconcile(observed, title, description, expected)
+                    if len(candidates) == 1:
+                        prior["candidate_video_id"] = str(candidates[0]["id"])
+                        prior["status"] = "ambiguous_candidate_requires_review"
+                        self._record(state, digest, prior)
+                    self._write_reconciliation_report(history, state, observed)
+                except Exception:
+                    pass
+                self._open_breaker(state, digest, "prior artifact has an unresolved upload attempt")
+                raise AmbiguousUpload("prior upload outcome is unknown; refusing another insert")
+
+            for item in history.get("files", {}).values():
+                if isinstance(item, dict) and item.get("status") == "pending" and not item.get("video_id"):
+                    self._write_reconciliation_report(history, state, self.recent_videos())
+                    raise PublishingError("DATE_STATUS_UNRESOLVED: legacy pending upload requires reconciliation")
+                if (isinstance(item, dict) and item.get("status") == "scheduled"
+                        and item.get("video_id")):
+                    existing_remote = self.get_video(str(item["video_id"]))
+                    if not existing_remote:
+                        self._write_reconciliation_report(history, state, self.recent_videos())
+                        raise PublishingError("DATE_STATUS_UNRESOLVED: a legacy scheduled video is missing remotely")
+
+            # The uploads playlist is the remote reconciliation source. Never reset
+            # malformed local state into an empty ledger and proceed with an insert.
+            videos = self.recent_videos()
+            for video in videos:
+                if self._same_metadata(video, title, description) and self._scheduled(video, expected):
+                    video_id = str(video.get("id") or "")
+                    if video_id:
+                        return video_id
+            same_publish_day = []
+            for video in videos:
+                status = video.get("status", {})
+                if status.get("privacyStatus") != "private" or not status.get("publishAt"):
+                    continue
+                try:
+                    scheduled_day = self._date(status["publishAt"], self.tz).date()
+                except (TypeError, ValueError, PublishingError):
+                    continue
+                if scheduled_day == expected.astimezone(self.tz).date():
+                    same_publish_day.append(video)
+            if same_publish_day:
+                raise PublishingError("DATE_STATUS_UNRESOLVED: a verified scheduled video already occupies this day")
+
             record = {
                 "status": "upload_started", "video_id": None,
                 "publish_at": expected.isoformat(), "title": title,
                 "description": description, "artifact_sha256": digest,
-                "created_at": now,
+                "created_at": datetime.now(timezone.utc).isoformat(),
             }
-            state.setdefault("artifacts", {})[digest] = record
-            try:
-                self._record(state, digest, record)
-            except Exception as exc:
-                print(f"LEDGER_WARNING={type(exc).__name__}: could not save pre-upload state", flush=True)
+            state["artifacts"][digest] = record
+            # This write is mandatory: if durable pre-upload state cannot be saved,
+            # the remote insert must not be attempted.
+            self._record(state, digest, record)
 
+            snippet = {"title": title, "categoryId": category_id}
+            if description:
+                snippet["description"] = description
+            if tags:
+                snippet["tags"] = tags
             try:
-                snippet = {"title": title, "categoryId": category_id}
-                if description:
-                    snippet["description"] = description
-                if tags:
-                    snippet["tags"] = tags
                 video_id = self.insert_video({
                     "snippet": snippet,
                     "status": {"privacyStatus": "private",
                                "publishAt": expected.isoformat().replace("+00:00", "Z")},
                 }, video_path)
             except Exception as exc:
-                record.update({"status": "upload_failed", "error": self._safe_error(exc),
+                record.update({"status": "upload_unknown", "error": self._safe_error(exc),
                                "finished_at": datetime.now(timezone.utc).isoformat()})
+                candidates = []
                 try:
-                    self._record(state, digest, record)
-                except Exception:
-                    pass
-                raise
+                    candidates = self._remote_reconcile(self.recent_videos(), title, description, expected)
+                except Exception as reconcile_exc:
+                    record["reconciliation_error"] = type(reconcile_exc).__name__
+                if len(candidates) == 1:
+                    record["candidate_video_id"] = str(candidates[0]["id"])
+                    record["status"] = "ambiguous_candidate_requires_review"
+                self._record(state, digest, record)
+                self._open_breaker(state, digest, record.get("error", "upload response unknown"))
+                if len(candidates) == 1:
+                    raise AmbiguousUpload("upload candidate found; human identity review is required") from exc
+                raise AmbiguousUpload("YouTube upload outcome is uncertain; automatic retry blocked") from exc
+
+            if not isinstance(video_id, str) or not video_id.strip():
+                record.update({"status": "upload_unknown", "finished_at": datetime.now(timezone.utc).isoformat()})
+                self._record(state, digest, record)
+                self._open_breaker(state, digest, "YouTube insert returned no video ID")
+                raise AmbiguousUpload("YouTube returned no video ID; automatic retry blocked")
+
+            remote = self.get_video(video_id)
+            if not remote or remote.get("id") != video_id or not self._same_metadata(remote, title, description):
+                record.update({"status": "uploaded_unverified", "video_id": video_id,
+                               "finished_at": datetime.now(timezone.utc).isoformat()})
+                self._record(state, digest, record)
+                self._open_breaker(state, digest, "returned video ID could not be verified against YouTube")
+                raise AmbiguousUpload("upload has a video ID but remote identity is unverified")
+            if not self._scheduled(remote, expected):
+                record.update({"status": "uploaded_unverified", "video_id": video_id,
+                               "finished_at": datetime.now(timezone.utc).isoformat()})
+                self._record(state, digest, record)
+                self._open_breaker(state, digest, "YouTube video schedule could not be verified")
+                raise AmbiguousUpload("uploaded video schedule is unverified; automatic retry blocked")
 
             record.update({"status": "scheduled", "video_id": video_id,
                            "finished_at": datetime.now(timezone.utc).isoformat()})
             try:
                 self._record(state, digest, record)
             except Exception as exc:
-                print(f"LEDGER_WARNING={type(exc).__name__}: could not save upload result", flush=True)
+                # The video exists remotely; do not retry even if local success state
+                # could not be persisted.
+                try:
+                    self._open_breaker(state, digest, "remote video confirmed but local success ledger write failed")
+                finally:
+                    raise AmbiguousUpload("YouTube confirmed the video but local state could not be committed") from exc
+            files = history.setdefault("files", {})
+            key = digest if digest not in files else f"{digest}:{video_id}"
+            files[key] = {"video_id": video_id, "title": title,
+                          "publish_at": expected.isoformat(),
+                          "recorded_at": datetime.now(timezone.utc).isoformat(),
+                          "status": "scheduled"}
             try:
-                files = history.setdefault("files", {})
-                key = digest if digest not in files else f"{digest}:{video_id}"
-                files[key] = {"video_id": video_id, "title": title,
-                              "publish_at": expected.isoformat(),
-                              "recorded_at": datetime.now(timezone.utc).isoformat(),
-                              "status": "scheduled"}
                 self._atomic_write(self.history_path, history)
             except Exception as exc:
-                print(f"LEDGER_WARNING={type(exc).__name__}: could not save upload history", flush=True)
+                print(f"LEGACY_HISTORY_WARNING={type(exc).__name__}; v2 state remains authoritative", flush=True)
             print(f"Schedule request accepted. Video ID: {video_id}", flush=True)
             return video_id
         finally:

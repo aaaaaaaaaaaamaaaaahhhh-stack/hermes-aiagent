@@ -3,6 +3,9 @@
   "build": { "dockerfile": "../Dockerfile", "context": ".." },
   "workspaceFolder": "/workspace",
   "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+  "features": {
+    "ghcr.io/devcontainers/features/sshd:1": {}
+  },
   "remoteUser": "app",
   "overrideCommand": true
 }

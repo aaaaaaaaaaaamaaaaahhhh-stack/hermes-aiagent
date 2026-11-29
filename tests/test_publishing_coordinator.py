@@ -26,6 +26,7 @@ class PublishingCoordinatorTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.history = self.root / "upload_history.json"
         self.history.write_text(json.dumps({"files": {}}))
+        (self.root / "fake.mp4").write_bytes(b"test fixture video")
         self.remote = []
         self.insert_calls = []
         self.get_calls = []

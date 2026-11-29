@@ -11,7 +11,7 @@ From this directory:
 ./run.sh --run
 ```
 
-`--run` starts a production cycle and can render media and schedule a YouTube upload through the included scheduler adapter. Calling `./run.sh` without arguments also starts production. Do not use either form as a dry run. The launcher creates a local Python virtual environment and installs the project's Python requirements on first use. FFmpeg and ffprobe must be installed on the machine.
+`--check` runs the daily automation's read-only readiness check. It does not create a virtual environment, install dependencies, contact YouTube, or start production. `--run` starts a production cycle and can render media and schedule a YouTube upload through the included scheduler adapter. Calling `./run.sh` without arguments also starts production. The normal launcher creates a local Python virtual environment and installs the project's Python requirements on first use. FFmpeg and ffprobe must be installed on the machine.
 
 The project reads `.env` from this directory. If `.env` is missing, `run.sh` creates it from `.env.example` and stops. Add `NVIDIA_API_KEY` and `PEXELS_API_KEY` there, then rerun. The configured defaults use NVIDIA's OpenAI-compatible chat completions endpoint and the current Nemotron model. Optional `APIFY_API_TOKEN` enables its existing trend research path. The lightweight agent allows 36 tool-call rounds by default; set `AGENT_MAX_TOOL_ROUNDS` to a positive integer to adjust it.
 
@@ -22,3 +22,19 @@ The local working copy uses `.private/youtube/` for the existing YouTube OAuth t
 Never commit `.env`, `.private/`, YouTube OAuth tokens, upload history, downloaded footage, or rendered videos. They are ignored by `.gitignore` and omitted from the generated ZIP. Static licensed music is included. Downloaded Pexels footage is excluded because it is large and machine-local; the workflow can fetch footage when `PEXELS_API_KEY` is configured. GitHub does not provide private API or YouTube credentials to a public clone, so a new machine needs those secrets in its local `.env` and YouTube OAuth directory.
 
 To prepare a Git repository after extracting the ZIP, run `git init`, review the staged files, and add your GitHub remote.
+
+## Daily YouTube Codespace automation
+
+`.github/workflows/daily-youtube.yml` is the Actions controller. It runs at `00:15 UTC` (06:00 Nepal time), connects to a configured existing Codespace, and invokes `scripts/daily_youtube.py --run`, which calls the existing `orchestrator.py --run` production path using the Codespace's current Python environment. It does not create a new Codespace or install dependencies. Manual dispatch defaults to the safe `--check` mode.
+
+The persistent ledger is `.private/youtube/daily_uploads.json`. A file lock serializes upload attempts and an atomic write records each Nepal calendar day. A confirmed video ID is recorded only after `videos.list` confirms the returned YouTube ID, title, description, and schedule. An interrupted upload is reconciled against the channel's uploads playlist; ambiguous or missing evidence blocks automatic retry. This is fail-closed at-most-one automatic attempt, not a promise of exactly-once delivery across YouTube and local storage.
+
+Configure these GitHub Actions settings before enabling production:
+
+- Secret `CODESPACES_TOKEN`: a fine-grained token limited to this repository, with Codespaces lifecycle admin write, Codespaces read, and repository contents read; or a classic token with the required `codespace` scope and repository read access.
+- Variable `HERMES_CODESPACE_NAME`: the name of the existing Codespace created from this repository.
+- Variable `DAILY_YOUTUBE_ENABLED`: set to `true` only after readiness and SSH connectivity have been confirmed. Scheduled production runs fail closed while this is unset or false.
+
+The workflow syncs only its reviewed Python files into `/workspace`; it never transfers `.env`, `.private`, generated media, or runtime state from the Actions runner. Codespaces secrets are not available to GitHub Actions, so the Codespace itself must already retain its NVIDIA key and YouTube OAuth token. The Codespace must accept `gh codespace ssh`. This custom devcontainer declares GitHub's `sshd` feature; applying a newly added devcontainer feature to an already-running Codespace may require a Codespaces container rebuild. No rebuild is performed by this workflow.
+
+GitHub only executes scheduled workflows from the repository's default branch. A feature-branch workflow can be manually dispatched for a dry-run, but daily scheduling begins only after the workflow is merged to the default branch. Production additionally requires `DAILY_YOUTUBE_ENABLED=true`.
