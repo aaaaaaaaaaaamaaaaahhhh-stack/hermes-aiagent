@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import hashlib
 import os
 import tempfile
 from contextlib import contextmanager
@@ -30,10 +31,16 @@ class DailyUploadBlocked(DailyLedgerError):
     pass
 
 
+class DailyLedgerRecoveryRequired(DailyLedgerError):
+    pass
+
+
 class DailyUploadLedger:
     def __init__(self, base: Path):
         self.base = Path(base)
         self.path = self.base / "daily_uploads.json"
+        self.backup_path = self.base / "daily_uploads.backup.json"
+        self.marker_path = self.base / "daily_uploads.marker.json"
         self.state_lock_path = self.base / "daily_uploads.lock"
         self.upload_lock_path = self.base / "daily_uploads.upload.lock"
         self.run_lock_path = self.base / "daily_youtube.run.lock"
@@ -73,14 +80,18 @@ class DailyUploadLedger:
             yield
 
     def _load_unlocked(self) -> dict[str, Any]:
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return {"version": 1, "timezone": TIMEZONE_NAME, "days": {}}
-        except (OSError, json.JSONDecodeError) as exc:
-            raise DailyLedgerError(f"daily upload ledger is unreadable: {type(exc).__name__}") from exc
+        health = self._inspect_unlocked()
+        if health["recovery_required"]:
+            raise DailyLedgerRecoveryRequired(health["reason"])
+        return health["state"]
+
+    @staticmethod
+    def _validate_data(data: Any) -> dict[str, Any]:
         if (not isinstance(data, dict) or data.get("version") != 1
-                or data.get("timezone") != TIMEZONE_NAME or not isinstance(data.get("days"), dict)):
+                or data.get("timezone") != TIMEZONE_NAME or not isinstance(data.get("days"), dict)
+                or not isinstance(data.get("generation", 0), int)
+                or isinstance(data.get("generation", 0), bool)
+                or data.get("generation", 0) < 0):
             raise DailyLedgerError("daily upload ledger is malformed; publishing is blocked")
         for key, entry in data["days"].items():
             if not isinstance(key, str) or not isinstance(entry, dict):
@@ -106,20 +117,118 @@ class DailyUploadLedger:
                 raise DailyLedgerError(f"daily upload ledger attempt is malformed for {key}")
             if entry["status"] == "uploading" and not attempt:
                 raise DailyLedgerError(f"uploading ledger entry {key} has no recorded attempt")
+        data.setdefault("generation", 0)
         return data
+
+    @staticmethod
+    def _digest(data: dict[str, Any]) -> str:
+        serialized = json.dumps(data, ensure_ascii=False, sort_keys=True,
+                                separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(serialized).hexdigest()
+
+    @classmethod
+    def _read_state_file(cls, path: Path) -> tuple[dict[str, Any] | None, bool]:
+        if not path.exists():
+            return None, False
+        try:
+            return cls._validate_data(json.loads(path.read_text(encoding="utf-8"))), True
+        except (OSError, json.JSONDecodeError, DailyLedgerError):
+            return None, True
+
+    def _inspect_unlocked(self) -> dict[str, Any]:
+        primary, primary_exists = self._read_state_file(self.path)
+        backup = None
+        backup_exists = self.backup_path.exists()
+        if backup_exists:
+            try:
+                envelope = json.loads(self.backup_path.read_text(encoding="utf-8"))
+                candidate = self._validate_data(envelope.get("state")) if isinstance(envelope, dict) else None
+                if (isinstance(envelope, dict) and envelope.get("version") == 1
+                        and envelope.get("sha256") == self._digest(candidate)):
+                    backup = candidate
+            except (OSError, json.JSONDecodeError, DailyLedgerError, AttributeError):
+                backup = None
+
+        marker_exists = self.marker_path.exists()
+        marker = None
+        if marker_exists:
+            try:
+                marker = json.loads(self.marker_path.read_text(encoding="utf-8"))
+                if (not isinstance(marker, dict) or marker.get("version") != 1
+                        or not isinstance(marker.get("generation"), int)
+                        or isinstance(marker.get("generation"), bool)
+                        or marker.get("generation", -1) < 0
+                        or not isinstance(marker.get("sha256"), str)):
+                    marker = None
+            except (OSError, json.JSONDecodeError):
+                marker = None
+
+        if (primary is not None and backup is not None and primary == backup
+                and marker is not None
+                and marker["generation"] == primary["generation"]
+                and marker["sha256"] == self._digest(primary)):
+            return {"state": primary, "recovery_required": False,
+                    "reason": "ledger and recovery copies agree", "fatal": False}
+
+        candidates = [item for item in (primary, backup) if item is not None]
+        candidate = max(candidates, key=lambda item: item["generation"]) if candidates else None
+        if primary is None and backup is None and not marker_exists:
+            reason = ("daily ledger is not initialized; YouTube history reconciliation is required"
+                      if not primary_exists and not backup_exists
+                      else "daily ledger files are malformed; YouTube history reconciliation is required")
+            return {"state": None, "recovery_required": True, "reason": reason,
+                    "fatal": primary_exists or backup_exists, "fresh": not primary_exists and not backup_exists}
+
+        rollback = bool(marker and candidate and (
+            marker["generation"] > candidate["generation"]
+            or (marker["generation"] == candidate["generation"]
+                and marker["sha256"] != self._digest(candidate))
+        ))
+        conflict = bool(primary and backup and primary["generation"] == backup["generation"]
+                        and primary != backup)
+        fatal = bool((candidate is None and marker_exists) or rollback or conflict
+                     or (candidate is None and (primary_exists or backup_exists)))
+        reason = ("daily ledger appears reset or inconsistent; remote recovery is required"
+                  if fatal else "daily ledger copies differ; remote reconciliation is required")
+        return {"state": candidate, "recovery_required": True, "reason": reason,
+                "fatal": fatal, "fresh": False}
+
+    def recovery_status(self) -> dict[str, Any]:
+        with self._locked(self.state_lock_path):
+            return self._inspect_unlocked()
+
+    def replace_from_recovery(self, data: dict[str, Any]) -> None:
+        """Repair local copies only after the caller has reconciled remote history."""
+        with self._locked(self.state_lock_path):
+            validated = self._validate_data(data)
+            self._write_unlocked(validated)
 
     def _write_unlocked(self, data: dict[str, Any]) -> None:
         self.base.mkdir(parents=True, exist_ok=True)
-        fd, temporary = tempfile.mkstemp(prefix="daily_uploads.", suffix=".tmp", dir=self.base)
+        validated = self._validate_data(data)
+        validated["generation"] += 1
+        digest = self._digest(validated)
+        self._atomic_json(self.path, validated)
+        self._atomic_json(self.backup_path, {
+            "version": 1, "generation": validated["generation"],
+            "sha256": digest, "state": validated,
+        })
+        self._atomic_json(self.marker_path, {
+            "version": 1, "generation": validated["generation"], "sha256": digest,
+        })
+        data["generation"] = validated["generation"]
+
+    def _atomic_json(self, path: Path, value: dict[str, Any]) -> None:
+        fd, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=self.base)
         try:
             os.fchmod(fd, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump(data, stream, ensure_ascii=False, indent=2, sort_keys=True)
+                json.dump(value, stream, ensure_ascii=False, indent=2, sort_keys=True)
                 stream.write("\n")
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(temporary, self.path)
-            os.chmod(self.path, 0o600)
+            os.replace(temporary, path)
+            os.chmod(path, 0o600)
             dir_fd = os.open(self.base, os.O_RDONLY)
             try:
                 os.fsync(dir_fd)
@@ -138,9 +247,10 @@ class DailyUploadLedger:
 
     def validate_read_only(self) -> dict[str, Any]:
         """Validate state without creating the private directory or a lock file."""
-        if not self.path.exists():
-            return {"version": 1, "timezone": TIMEZONE_NAME, "days": {}}
-        return self._load_unlocked()
+        health = self._inspect_unlocked()
+        if health["recovery_required"]:
+            raise DailyLedgerRecoveryRequired(health["reason"])
+        return health["state"]
 
     def entry(self, day: str) -> dict[str, Any] | None:
         return self.snapshot()["days"].get(day)
@@ -243,3 +353,43 @@ class DailyUploadLedger:
                           "finished_at": datetime.now(NEPAL).isoformat()})
             data["days"][day] = entry
             self._write_unlocked(data)
+
+    def record_history_observation(self, day: str, video_ids: list[str]) -> dict[str, Any]:
+        """Consume a Nepal day when history proves an upload exists despite missing local state."""
+        ids = sorted(set(video_ids))
+        if not ids:
+            raise DailyLedgerError("cannot record an empty YouTube history observation")
+        with self._locked(self.state_lock_path):
+            data = self._load_unlocked()
+            existing = data["days"].get(day)
+            if existing and existing.get("status") == "succeeded":
+                return existing
+            if existing:
+                entry = existing
+                run_id = entry.get("run_id")
+            else:
+                run_id = f"history-recovery:{ids[0]}"
+                entry = {"run_id": run_id, "started_at": datetime.now(NEPAL).isoformat(),
+                         "baseline_video_ids": [], "upload_attempt": None}
+            if not run_id:
+                raise DailyLedgerError(f"daily ledger entry for {day} has no run ID")
+            entry["run_id"] = run_id
+            entry["recovered_video_ids"] = ids
+            entry["confirmation"] = {
+                "source": "complete YouTube uploads playlist",
+                "recovered": True,
+                "observed_video_count": len(ids),
+            }
+            if len(ids) == 1 and not existing:
+                entry.update({"status": "succeeded", "video_id": ids[0],
+                              "confirmed_at": datetime.now(NEPAL).isoformat()})
+            else:
+                entry["status"] = "uncertain"
+                entry["uncertainty"] = {
+                    "reason": "YouTube history shows uploads for this day without a matching local success record",
+                    "candidate_video_ids": ids,
+                    "checked_at": datetime.now(NEPAL).isoformat(),
+                }
+            data["days"][day] = entry
+            self._write_unlocked(data)
+            return entry

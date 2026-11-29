@@ -22,6 +22,11 @@ class DailyUploadLedgerTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def initialize(self):
+        self.ledger.replace_from_recovery({
+            "version": 1, "timezone": "Asia/Kathmandu", "generation": 0, "days": {},
+        })
+
     def test_nepal_date_changes_at_utc_1815(self):
         before = datetime(2026, 11, 28, 18, 14, 59, tzinfo=timezone.utc)
         after = datetime(2026, 11, 28, 18, 15, 0, tzinfo=timezone.utc)
@@ -29,6 +34,7 @@ class DailyUploadLedgerTests(unittest.TestCase):
         self.assertEqual(self.ledger.day_key(after), "2026-11-29")
 
     def test_success_records_confirmed_id_and_blocks_second_upload(self):
+        self.initialize()
         day, run = "2026-11-29", "run-a"
         self.ledger.reserve_run(day, run, ["old-video"])
         self.ledger.begin_upload(day, run, ["old-video"], {
@@ -44,6 +50,7 @@ class DailyUploadLedgerTests(unittest.TestCase):
             self.ledger.begin_upload(day, "run-b", [], {"title": "second"})
 
     def test_interrupted_before_upload_can_be_re_reserved_after_reconciliation(self):
+        self.initialize()
         day = "2026-11-29"
         self.ledger.reserve_run(day, "first", ["video-1"])
         self.ledger.mark_failed_before_upload(day, "first", "interrupted before uploader")
@@ -52,6 +59,7 @@ class DailyUploadLedgerTests(unittest.TestCase):
         self.assertIsNone(entry["upload_attempt"])
 
     def test_unknown_upload_outcome_cannot_be_retried(self):
+        self.initialize()
         day, run = "2026-11-29", "run-a"
         self.ledger.reserve_run(day, run, ["baseline"])
         self.ledger.begin_upload(day, run, ["baseline"], {
@@ -98,6 +106,44 @@ class DailyUploadLedgerTests(unittest.TestCase):
         }}))
         with self.assertRaises(DailyLedgerError):
             self.ledger.snapshot()
+
+    def test_missing_primary_recovers_from_checksummed_backup(self):
+        self.initialize()
+        self.ledger.reserve_run("2026-11-29", "run-a", ["old-video"])
+        self.ledger.path.unlink()
+        health = self.ledger.recovery_status()
+        self.assertTrue(health["recovery_required"])
+        self.assertFalse(health["fatal"])
+        self.assertEqual(health["state"]["days"]["2026-11-29"]["run_id"], "run-a")
+
+    def test_equal_generation_state_reset_is_detected_by_marker_hash(self):
+        self.initialize()
+        self.ledger.reserve_run("2026-11-29", "run-a", ["old-video"])
+        reset = {"version": 1, "timezone": "Asia/Kathmandu", "generation": 2, "days": {}}
+        self.ledger.path.write_text(json.dumps(reset), encoding="utf-8")
+        self.ledger.backup_path.write_text(json.dumps({
+            "version": 1, "generation": 2, "sha256": self.ledger._digest(reset),
+            "state": reset,
+        }), encoding="utf-8")
+        health = self.ledger.recovery_status()
+        self.assertTrue(health["recovery_required"])
+        self.assertTrue(health["fatal"])
+
+    def test_both_copies_missing_with_marker_is_unrecoverable_locally(self):
+        self.initialize()
+        self.ledger.path.unlink()
+        self.ledger.backup_path.unlink()
+        health = self.ledger.recovery_status()
+        self.assertTrue(health["recovery_required"])
+        self.assertTrue(health["fatal"])
+
+    def test_remote_history_consumes_day_when_local_entry_is_missing(self):
+        self.initialize()
+        entry = self.ledger.record_history_observation("2026-11-29", ["abcdefghijk"])
+        self.assertEqual(entry["status"], "succeeded")
+        self.assertEqual(entry["video_id"], "abcdefghijk")
+        with self.assertRaises(DailyUploadBlocked):
+            self.ledger.begin_upload("2026-11-29", "another-run", [], {"title": "retry"})
 
 
 if __name__ == "__main__":

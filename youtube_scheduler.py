@@ -71,10 +71,16 @@ def save_upload_history(history: dict) -> None:
 
 def recent_channel_videos(youtube) -> list[dict]:
     """Fetch recent upload metadata using the low-quota uploads playlist."""
-    channels = youtube.channels().list(part="contentDetails", mine=True, maxResults=1).execute().get("items", [])
+    channel_response = youtube.channels().list(
+        part="contentDetails", mine=True, maxResults=1
+    ).execute()
+    channels = channel_response.get("items") if isinstance(channel_response, dict) else None
     if not channels:
-        return []
-    uploads_playlist = channels[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+        raise RuntimeError("YouTube did not confirm the authenticated channel; history is unavailable")
+    try:
+        uploads_playlist = channels[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise RuntimeError("YouTube response omitted the authenticated uploads playlist") from exc
     video_ids: list[str] = []
     page_token = None
     while True:
@@ -82,19 +88,30 @@ def recent_channel_videos(youtube) -> list[dict]:
             part="contentDetails", playlistId=uploads_playlist,
             maxResults=50, pageToken=page_token,
         ).execute()
-        video_ids.extend(
-            item.get("contentDetails", {}).get("videoId")
-            for item in page.get("items", [])
-            if item.get("contentDetails", {}).get("videoId")
-        )
+        items = page.get("items") if isinstance(page, dict) else None
+        if not isinstance(items, list):
+            raise RuntimeError("YouTube uploads history response is incomplete")
+        for item in items:
+            video_id = ((item.get("contentDetails") or {}).get("videoId")
+                        if isinstance(item, dict) else None)
+            if not isinstance(video_id, str) or not video_id:
+                raise RuntimeError("YouTube uploads history contains an item without a video ID")
+            video_ids.append(video_id)
         page_token = page.get("nextPageToken")
         if not page_token:
             break
     videos: list[dict] = []
     for offset in range(0, len(video_ids), 50):
-        videos.extend(youtube.videos().list(
+        response = youtube.videos().list(
             part="snippet,status", id=",".join(video_ids[offset:offset + 50])
-        ).execute().get("items", []))
+        ).execute()
+        items = response.get("items") if isinstance(response, dict) else None
+        if not isinstance(items, list):
+            raise RuntimeError("YouTube videos.list history response is incomplete")
+        videos.extend(items)
+    returned_ids = {video.get("id") for video in videos if isinstance(video, dict)}
+    if set(video_ids) - returned_ids:
+        raise RuntimeError("YouTube omitted one or more uploads from history; reconciliation is incomplete")
     return videos
 
 

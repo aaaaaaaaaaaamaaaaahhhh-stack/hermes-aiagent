@@ -17,7 +17,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from daily_upload_ledger import DailyLedgerError, DailyUploadBlocked, DailyUploadLedger
+from daily_upload_ledger import (
+    DailyLedgerError,
+    DailyLedgerRecoveryRequired,
+    DailyUploadBlocked,
+    DailyUploadLedger,
+)
 
 YOUTUBE_DIR = ROOT / ".private" / "youtube"
 TOKEN = YOUTUBE_DIR / "token.json"
@@ -45,10 +50,6 @@ def _ready() -> list[str]:
                 issues.append("YouTube OAuth token file lacks required fields")
         except (OSError, json.JSONDecodeError):
             issues.append("YouTube OAuth token file is not valid JSON")
-    try:
-        LEDGER.validate_read_only()
-    except DailyLedgerError as exc:
-        issues.append(str(exc))
     try:
         import googleapiclient.discovery  # noqa: F401
         import google.oauth2.credentials  # noqa: F401
@@ -88,6 +89,10 @@ def _reconcile(ledger: DailyUploadLedger, youtube, videos: list[dict[str, Any]])
         baseline_ids = set(baseline)
         new_videos = [video for video_id, video in remote_by_id.items() if video_id not in baseline_ids]
         if not attempt:
+            if entry.get("status") == "uncertain":
+                # An uncertain entry without an attempt record cannot be downgraded
+                # to a retryable pre-upload failure based on absence alone.
+                continue
             if new_videos:
                 ledger.mark_uncertain(day, run_id,
                     "new channel uploads appeared after a run with no recorded upload attempt",
@@ -112,6 +117,7 @@ def _reconcile(ledger: DailyUploadLedger, youtube, videos: list[dict[str, Any]])
             confirmed = next((row for row in rows if row.get("id") == video_id), None)
             if (confirmed and _same_text((confirmed.get("snippet") or {}).get("title"), attempt.get("title"))
                     and _same_text((confirmed.get("snippet") or {}).get("description"), attempt.get("description"))
+                    and (confirmed.get("status") or {}).get("privacyStatus") == "private"
                     and _same_instant((confirmed.get("status") or {}).get("publishAt"), attempt.get("publish_at"))):
                 ledger.mark_succeeded(day, run_id, video_id,
                     {"source": "YouTube uploads playlist and videos.list", "reconciled": True})
@@ -119,6 +125,78 @@ def _reconcile(ledger: DailyUploadLedger, youtube, videos: list[dict[str, Any]])
         ids = [str(video.get("id")) for video in (related or new_videos)]
         ledger.mark_uncertain(day, run_id,
             "upload was attempted; YouTube reconciliation did not prove one matching scheduled video", ids)
+
+
+def _state_from_upload_history(videos: list[dict[str, Any]], current_day: str) -> dict[str, Any]:
+    """Rebuild a lost first-generation ledger from the owner's complete uploads list."""
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    all_ids: set[str] = set()
+    for video in videos:
+        video_id = video.get("id")
+        published_at = (video.get("snippet") or {}).get("publishedAt")
+        if not isinstance(video_id, str) or not video_id:
+            raise DailyLedgerError("YouTube history contains an item without a video ID")
+        if not isinstance(published_at, str) or not published_at:
+            raise DailyLedgerError("YouTube history is incomplete; an upload timestamp is missing")
+        try:
+            timestamp = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise DailyLedgerError("YouTube history contains an invalid upload timestamp") from exc
+        if timestamp.tzinfo is None:
+            raise DailyLedgerError("YouTube history contains a timezone-free upload timestamp")
+        day = DailyUploadLedger.day_key(timestamp)
+        grouped.setdefault(day, []).append(video)
+        all_ids.add(video_id)
+
+    data: dict[str, Any] = {
+        "version": 1, "timezone": "Asia/Kathmandu", "generation": 0,
+        "days": {},
+    }
+    for day, entries in grouped.items():
+        ids = sorted({str(video["id"]) for video in entries})
+        recovered = day != current_day or len(ids) == 1
+        data["days"][day] = {
+            "status": "succeeded" if recovered else "uncertain",
+            "run_id": f"history-recovery:{ids[0]}",
+            "video_id": ids[0] if recovered else None,
+            "recovered_video_ids": ids,
+            "baseline_video_ids": [],
+            "upload_attempt": None,
+            "confirmation": {
+                "source": "complete YouTube uploads playlist",
+                "recovered": True,
+                "observed_video_count": len(ids),
+            },
+        }
+        if not recovered:
+            data["days"][day]["uncertainty"] = {
+                "reason": "multiple uploads were found for this Nepal day during ledger recovery",
+                "candidate_video_ids": ids,
+            }
+    for entry in data["days"].values():
+        entry["baseline_video_ids"] = sorted(all_ids)
+    return data
+
+
+def _uploads_on_day(videos: list[dict[str, Any]], day: str) -> list[str]:
+    """Validate full owner history and return uploads whose Nepal upload date matches day."""
+    matches: list[str] = []
+    for video in videos:
+        video_id = video.get("id")
+        published_at = (video.get("snippet") or {}).get("publishedAt")
+        if not isinstance(video_id, str) or not video_id:
+            raise DailyLedgerError("YouTube history contains an item without a video ID")
+        if not isinstance(published_at, str) or not published_at:
+            raise DailyLedgerError("YouTube history is incomplete; an upload timestamp is missing")
+        try:
+            timestamp = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise DailyLedgerError("YouTube history contains an invalid upload timestamp") from exc
+        if timestamp.tzinfo is None:
+            raise DailyLedgerError("YouTube history contains a timezone-free upload timestamp")
+        if DailyUploadLedger.day_key(timestamp) == day:
+            matches.append(video_id)
+    return sorted(set(matches))
 
 
 def _safe_line(line: str) -> str:
@@ -142,18 +220,47 @@ def run_daily() -> int:
     day = DailyUploadLedger.day_key()
     try:
         with LEDGER.run_lock():
-            current = LEDGER.entry(day)
-            if current and current.get("status") == "succeeded":
-                print(f"DAILY_UPLOAD=ALREADY_SUCCEEDED day={day} video_id={current['video_id']}")
-                return 0
+            health = LEDGER.recovery_status()
+            if not health["recovery_required"]:
+                current = LEDGER.entry(day)
+                if current and current.get("status") == "succeeded":
+                    print(f"DAILY_UPLOAD=ALREADY_SUCCEEDED day={day} video_id={current['video_id']}")
+                    return 0
             youtube = get_youtube()
             try:
                 remote = recent_channel_videos(youtube)
             except Exception as exc:
                 print(f"RECONCILIATION_ERROR={type(exc).__name__}; no production started", file=sys.stderr)
                 return 2
+            if health["recovery_required"]:
+                if health.get("fatal"):
+                    print(f"DAILY_UPLOAD=BLOCKED_LEDGER_RESET reason={health['reason']}; "
+                          "YouTube history was checked; manual ledger recovery is required",
+                          file=sys.stderr)
+                    return 3
+                candidate = health.get("state")
+                if candidate is None:
+                    if not health.get("fresh"):
+                        print("DAILY_UPLOAD=BLOCKED_LEDGER_CORRUPT; no trusted recovery copy exists",
+                              file=sys.stderr)
+                        return 3
+                    try:
+                        candidate = _state_from_upload_history(remote, day)
+                    except DailyLedgerError as exc:
+                        print(f"DAILY_UPLOAD=BLOCKED_HISTORY_INCOMPLETE reason={exc}", file=sys.stderr)
+                        return 3
+                try:
+                    LEDGER.replace_from_recovery(candidate)
+                except DailyLedgerError as exc:
+                    print(f"DAILY_UPLOAD=BLOCKED_LEDGER_REPAIR error={type(exc).__name__}",
+                          file=sys.stderr)
+                    return 3
+                print(f"DAILY_LEDGER_RECOVERY=COMPLETED source={health['reason']}", flush=True)
             _reconcile(LEDGER, youtube, remote)
             current = LEDGER.entry(day)
+            uploaded_today = _uploads_on_day(remote, day)
+            if uploaded_today and (not current or current.get("status") != "succeeded"):
+                current = LEDGER.record_history_observation(day, uploaded_today)
             if current and current.get("status") == "succeeded":
                 print(f"DAILY_UPLOAD=RECONCILED_SUCCESS day={day} video_id={current['video_id']}")
                 return 0
@@ -219,6 +326,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.check:
         issues = _ready()
+        try:
+            LEDGER.validate_read_only()
+        except DailyLedgerRecoveryRequired as exc:
+            issues.append(str(exc))
+        except DailyLedgerError as exc:
+            issues.append(str(exc))
         if issues:
             for issue in issues:
                 print(f"READINESS_ERROR={issue}", file=sys.stderr)
