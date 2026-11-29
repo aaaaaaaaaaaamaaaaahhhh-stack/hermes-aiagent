@@ -111,6 +111,12 @@ jobs:
           fi
 
           # Sync only reviewed code files. Do not copy .env, .private, media, or runtime state.
+          dirty_targets="$(gh codespace ssh --codespace "$CODESPACE_NAME" -- \
+            "cd /workspace && git status --porcelain -- daily_upload_ledger.py publishing_coordinator.py youtube_scheduler.py scripts/daily_youtube.py")"
+          if [[ -n "$dirty_targets" ]]; then
+            echo "Refusing to overwrite locally changed daily uploader files in the Codespace." >&2
+            exit 2
+          fi
           for file in daily_upload_ledger.py publishing_coordinator.py youtube_scheduler.py scripts/daily_youtube.py; do
             encoded="$(gh api "/repos/${GITHUB_REPOSITORY}/contents/${file}?ref=${GITHUB_SHA}" --jq '.content')"
             printf '%s' "$encoded" | base64 --decode | gh codespace ssh --codespace "$CODESPACE_NAME" -- "mkdir -p '/workspace/$(dirname "$file")' && cat > '/workspace/$file'"

@@ -272,6 +272,8 @@ class CodespaceWorkflowTests(unittest.TestCase):
         self.assertIn("start_status", workflow)
         self.assertIn("200) started_by_workflow=true", workflow)
         self.assertIn("304) started_by_workflow=false", workflow)
+        self.assertIn("git status --porcelain -- daily_upload_ledger.py", workflow)
+        self.assertIn("Refusing to overwrite locally changed daily uploader files", workflow)
 
     def test_safe_check_does_not_start_production(self):
         with patch.object(daily_youtube, "_ready", return_value=[]), \
