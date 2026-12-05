@@ -1,6 +1,7 @@
 FROM python:3.11-slim-bookworm
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core ca-certificates git && rm -rf /var/lib/apt/lists/* && useradd --create-home --uid 1000 app
+ENV PATH="/usr/bin:/usr/local/bin:${PATH}"
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core ca-certificates git && test -x /usr/bin/git && rm -rf /var/lib/apt/lists/* && useradd --create-home --uid 1000 app
 WORKDIR /workspace
 COPY requirements-cloudshell.txt /tmp/requirements.txt
 RUN python -m pip install --no-cache-dir -r /tmp/requirements.txt
