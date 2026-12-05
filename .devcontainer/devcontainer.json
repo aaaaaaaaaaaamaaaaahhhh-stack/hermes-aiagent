@@ -12,5 +12,8 @@
   "workspaceFolder": "/workspace",
   "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
   "remoteUser": "app",
+  "remoteEnv": {
+    "PATH": "/usr/bin:/usr/local/bin:${containerEnv:PATH}"
+  },
   "overrideCommand": true
 }
