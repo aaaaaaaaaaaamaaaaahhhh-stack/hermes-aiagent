@@ -25,7 +25,9 @@ from activity_monitor import (
 )
 from cycle_recovery import CycleRecovery, atomic_json, sha256_file
 from publishing_metadata import metadata_defects
-from agent_runtime import run_agent
+from production.footage_manager import ffprobe as probe_footage
+from production.storage_cleanup import cleanup_old_storage
+import agent_runtime
 
 BASE_DIR = Path(__file__).resolve().parent
 HERMES_PYTHON = Path(sys.executable)
@@ -194,7 +196,7 @@ def run_hermes(prompt):
     log("Calling the lightweight NVIDIA production agent.")
     activity("agent", "execution", "STARTED", {"component": "agent_runtime"})
     try:
-        output = run_agent(prompt)
+        output = agent_runtime.run_agent(prompt)
     except Exception as exc:
         LAST_HERMES_FAILURE_KIND = "execution"
         activity("agent", "execution", "FAILED", error=f"{type(exc).__name__}: {exc}")
@@ -202,7 +204,11 @@ def run_hermes(prompt):
         return None
     if not output:
         LAST_HERMES_FAILURE_KIND = "provider"
-        activity("agent", "execution", "FAILED", error="lightweight agent returned no response")
+        error = safe_text(
+            agent_runtime.LAST_AGENT_ERROR or "lightweight agent returned no response", 500
+        )
+        activity("agent", "execution", "FAILED", error=error)
+        log(f"AI_AGENT_STATUS=FAILED; {error}")
         return None
     activity("agent", "execution", "SUCCESS", {"response_chars": len(output)})
     return safe_text(output, 1_000_000)
@@ -519,6 +525,52 @@ def _run_cycle_stage(stage, prompt, expected_paths=()):
     return response
 
 
+def _repair_unavailable_footage(project, manifest_path):
+    """Replace stale storyboard paths with verified local portrait footage."""
+    clips = project.get("clips")
+    missing = [
+        clip for clip in clips
+        if isinstance(clip, dict) and clip.get("path")
+        and not Path(str(clip["path"])).is_file()
+    ]
+    if not missing:
+        return []
+
+    candidates = []
+    for directory in (WORKSPACE / "footage", WORKSPACE / "downloaded_clips"):
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in {
+                ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v",
+            }:
+                continue
+            try:
+                resolved = path.resolve(strict=True)
+                resolved.relative_to(WORKSPACE.resolve())
+            except (OSError, ValueError):
+                continue
+            duration, width, height, orientation = probe_footage(resolved)
+            if (duration >= 3 and width >= 720 and height >= 1280
+                    and height > width and orientation in {"vertical", "portrait"}):
+                candidates.append(resolved)
+
+    if not candidates:
+        raise FileNotFoundError("storyboard footage is missing and no valid local portrait clips are available")
+
+    replacements = []
+    candidate_uses = {path: 0 for path in candidates}
+    for clip in missing:
+        original = str(clip["path"])
+        replacement = min(candidates, key=lambda path: (candidate_uses[path], str(path)))
+        candidate_uses[replacement] += 1
+        clip["path"] = str(replacement)
+        replacements.append({"missing_path": original, "replacement_path": str(replacement)})
+
+    atomic_json(manifest_path, project)
+    return replacements
+
+
 def _load_staged_metadata(path, base_manifest=None):
     """Read staged metadata or a manifest, tolerating chat footers and rewrites.
 
@@ -832,12 +884,12 @@ End with SCRIPT_FILE={script_path} and PROJECT_MANIFEST={manifest_path}.
     footage_context = """
 FOOTAGE RULES:
 - Search local footage semantically for each scene using production/footage_search.py.
-- Prefer a newly downloaded, relevant native-portrait Pexels MP4 when it genuinely improves
-  the storyboard. If you select a newly downloaded clip, include its exact absolute path in
-  clips[].path. Prefer 1080x1920; never intentionally download landscape. A download that is
-  not selected must not invalidate an otherwise complete storyboard. If a download or footage
-  search command fails, do not repeat the same failed command; continue with suitable existing
-  local footage and report the unavailable optional candidate.
+- When no suitable local match is found for a scene, download relevant native-portrait footage
+  using production/pexels_downloader.py with scene-specific search terms. Do not hardcode a
+  particular footage filename or substitute an unrelated clip. If you select a downloaded clip,
+  include the exact path reported by the downloader in clips[].path. Prefer 1080x1920; never
+  intentionally download landscape. If the download or search fails, do not repeat the same
+  failed command; continue with the best suitable existing local footage and report the failure.
 - Use multiple relevant moving clips; never use a static image as the primary visual.
 - For relationships/social dynamics, prefer relevant adult interactions and non-explicit footage.
 - Change visual source about every 2–3 seconds; map each clip to the exact next contiguous script passage.
@@ -858,8 +910,8 @@ STAGE 4 — VISUAL STORYBOARD, FOOTAGE, MUSIC AND SFX PLAN
 Read {research_path}, {strategy_path}, and {script_path}. Inspect the active renderer's actual
 manifest schema before adding renderer-specific fields. Update ONLY the visual/audio production
 fields in the existing canonical manifest {manifest_path}; preserve cycle_id, selected_topic,
-script_path, hook, retention, and output. Search and select footage, optionally download a relevant Pexels
-portrait clip, and populate clips with path, duration, scene, narration_text, visual_role,
+script_path, hook, retention, and output. Search and select footage, downloading relevant Pexels portrait footage for any scene without a
+suitable local match, and populate clips with path, duration, scene, narration_text, visual_role,
 shot_type, motion, reframe, zoom, transition, caption, caption_y_fraction, caption_style, and
 emphasis as supported by the editor. Ensure all script passages are covered in order.
 {footage_context}
@@ -898,6 +950,13 @@ list the directory first, then read specific files. Do not edit or rebuild foota
                           for clip in clips if isinstance(clip, dict) and clip.get("path")]
         if len(raw_clip_paths) != len(clips) or any(not item.is_absolute() for item in raw_clip_paths):
             raise ValueError("every storyboard clip must have an absolute file path")
+        replacements = _repair_unavailable_footage(project, manifest_path)
+        if replacements:
+            activity("production", "missing_footage_recovered", "WARNING",
+                     {"replacements": replacements},
+                     error="storyboard referenced missing files; substituted verified local portrait footage")
+            log(f"FOOTAGE_RECOVERY=REPLACED_MISSING_PATHS count={len(replacements)}")
+            raw_clip_paths = [Path(str(clip["path"])) for clip in clips]
         clip_paths = [item.resolve(strict=True) for item in raw_clip_paths]
         if any(not item.is_file() for item in clip_paths):
             raise ValueError("every selected storyboard clip must resolve to a regular file")
@@ -1111,6 +1170,33 @@ def autonomous_cycle():
     ACTIVE_ACTIVITY = recorder
     result = False
     try:
+        if recorder is not None:
+            try:
+                cleanup = cleanup_old_storage(
+                    cycles_dir=WORKSPACE / "cycles",
+                    logs_dir=LOG_DIR / "cycles",
+                    footage_dir=WORKSPACE / "footage",
+                    downloaded_dir=WORKSPACE / "downloaded_clips",
+                    catalog_path=WORKSPACE / "footage_catalog.json",
+                )
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                recorder.emit(
+                    "maintenance", "storage_cleanup", "FAILED",
+                    error=f"{type(exc).__name__}: {safe_text(exc)}",
+                )
+                log(f"STORAGE_CLEANUP=FAILED; {type(exc).__name__}: {safe_text(exc)}")
+            else:
+                cleanup_status = "FAILED" if cleanup["errors"] else "SUCCESS"
+                recorder.emit(
+                    "maintenance", "storage_cleanup", cleanup_status, cleanup,
+                    error="; ".join(cleanup["errors"]) if cleanup["errors"] else None,
+                )
+                log(
+                    "STORAGE_CLEANUP="
+                    f"{cleanup_status}; cycles_pruned={cleanup['cycles_pruned']}; "
+                    f"footage_files_pruned={cleanup['footage_files_pruned']}; "
+                    f"bytes_freed={cleanup['cycle_bytes_freed'] + cleanup['footage_bytes_freed']}"
+                )
         result = bool(_autonomous_cycle_body())
         if recorder is not None:
             recorder.finalize("SUCCESS" if result else "FAILED", details={"cycle_result": result})

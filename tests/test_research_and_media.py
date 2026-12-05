@@ -5,10 +5,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 import seo_optimizer
+import agent_runtime
+import orchestrator
 from topic_selector import select_topic
 from research import daily_trend_manager as trends
 from audio.audio_director import choose_music
 from production.media_validation import validate_media
+from production import footage_search
 
 
 class RetiredResearchAdapterTests(unittest.TestCase):
@@ -17,6 +20,106 @@ class RetiredResearchAdapterTests(unittest.TestCase):
         result = vidiq_analysis.run_analysis("ignored")
         self.assertEqual(result["status"], "retired")
         self.assertEqual(result["results"], [])
+
+
+class AgentRuntimeTests(unittest.TestCase):
+    def test_agent_retries_transient_provider_error(self):
+        response = type("Response", (), {
+            "raise_for_status": lambda self: None,
+            "json": lambda self: {"choices": [{"message": {"content": "response"}}]},
+        })()
+        with patch.dict("os.environ", {"NVIDIA_API_KEY": "test-key"}), \
+             patch.object(agent_runtime.requests, "post",
+                          side_effect=[agent_runtime.requests.Timeout("temporary"), response]) as post, \
+             patch.object(agent_runtime.time, "sleep") as sleep:
+            result = agent_runtime.run_agent("test prompt")
+
+        self.assertEqual(result, "response")
+        self.assertEqual(post.call_count, 2)
+        sleep.assert_called_once_with(1)
+
+    def test_agent_records_provider_failure_after_retry_limit(self):
+        with patch.dict("os.environ", {"NVIDIA_API_KEY": "test-key"}), \
+             patch.object(agent_runtime.requests, "post",
+                          side_effect=agent_runtime.requests.ConnectionError("network unavailable")) as post, \
+             patch.object(agent_runtime.time, "sleep"):
+            result = agent_runtime.run_agent("test prompt")
+
+        self.assertIsNone(result)
+        self.assertEqual(post.call_count, agent_runtime.PROVIDER_ATTEMPTS)
+        self.assertIn("network unavailable", agent_runtime.LAST_AGENT_ERROR)
+
+    def test_orchestrator_records_agent_failure_reason(self):
+        with patch.object(agent_runtime, "run_agent", return_value=None), \
+             patch.object(agent_runtime, "LAST_AGENT_ERROR", "HTTPError: 429"), \
+             patch.object(orchestrator, "activity") as activity, \
+             patch.object(orchestrator, "log") as log:
+            self.assertIsNone(orchestrator.run_hermes("test prompt"))
+
+        self.assertEqual(activity.call_args_list[-1].kwargs["error"], "HTTPError: 429")
+        log.assert_called_with("AI_AGENT_STATUS=FAILED; HTTPError: 429")
+
+    def test_agent_can_run_pexels_downloader_with_scene_terms(self):
+        with patch.object(agent_runtime.subprocess, "run") as run:
+            run.return_value = type("Result", (), {
+                "returncode": 0, "stdout": "PEXELS_DOWNLOADED_CLIP=/workspace/clip.mp4",
+                "stderr": "",
+            })()
+            result = agent_runtime._run_command([
+                "python3", "production/pexels_downloader.py", "adult", "couple", "conversation",
+            ])
+
+        self.assertEqual(result["exit_code"], 0)
+        self.assertIn("PEXELS_DOWNLOADED_CLIP=", result["stdout"])
+        self.assertEqual(run.call_args.kwargs["timeout"], 180)
+        self.assertEqual(run.call_args.args[0][-3:], ["adult", "couple", "conversation"])
+
+
+class FootageFallbackTests(unittest.TestCase):
+    def test_search_ignores_catalog_entries_for_missing_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            catalog = root / "catalog.json"
+            catalog.write_text(json.dumps({
+                "missing": {
+                    "path": str(root / "missing.mp4"), "filename": "argument",
+                    "width": 1080, "height": 1920, "orientation": "portrait",
+                    "duration": 8, "tags": ["argument"],
+                },
+            }))
+            from contextlib import redirect_stdout
+            from io import StringIO
+            output = StringIO()
+            with patch.object(footage_search, "CATALOG", catalog), redirect_stdout(output):
+                footage_search.search("argument")
+
+        self.assertIn("FOOTAGE_RESULTS=0", output.getvalue())
+
+    def test_stale_storyboard_paths_use_verified_local_portrait_clips(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            footage = root / "footage"
+            footage.mkdir()
+            candidates = [footage / "one.mp4", footage / "two.mp4"]
+            for path in candidates:
+                path.write_bytes(b"test clip")
+            project = {"clips": [
+                {"path": str(root / "missing-one.mp4")},
+                {"path": str(root / "missing-two.mp4")},
+                {"path": str(root / "missing-three.mp4")},
+            ]}
+            with patch.object(orchestrator, "WORKSPACE", root), \
+                 patch.object(orchestrator, "probe_footage",
+                              return_value=(12.0, 1080, 1920, "vertical")):
+                replacements = orchestrator._repair_unavailable_footage(
+                    project, root / "project.json"
+                )
+                self.assertEqual(len(replacements), 3)
+                self.assertTrue(all(Path(clip["path"]).is_file() for clip in project["clips"]))
+                self.assertEqual(
+                    [Path(clip["path"]).name for clip in project["clips"]],
+                    ["one.mp4", "two.mp4", "one.mp4"],
+                )
 
 
 class SEOAndTopicTests(unittest.TestCase):

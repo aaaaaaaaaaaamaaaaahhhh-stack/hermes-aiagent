@@ -2,12 +2,43 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import asyncio
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
+from production import edge_tts_narration
 from production.edge_tts_narration import _insert_pauses, _pause_points
 
 
 class NarrationPauseTests(unittest.TestCase):
+    def test_tts_retries_rate_limit_then_returns_word_boundaries(self):
+        attempts = 0
+        rate_limit = edge_tts_narration.aiohttp.ClientResponseError(
+            None, (), status=429, message="rate limited"
+        )
+
+        class FakeCommunicator:
+            async def stream(self):
+                nonlocal attempts
+                attempts += 1
+                if attempts == 1:
+                    raise rate_limit
+                yield {"type": "audio", "data": b"audio"}
+                yield {"type": "WordBoundary", "text": "Hello", "offset": 0, "duration": 10_000_000}
+
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "narration.mp3"
+            with patch.object(edge_tts_narration.edge_tts, "Communicate",
+                              side_effect=lambda **_: FakeCommunicator()), \
+                 patch.object(edge_tts_narration.asyncio, "sleep", new_callable=AsyncMock) as sleep:
+                boundaries = asyncio.run(edge_tts_narration.synthesize(
+                    "Hello", output, {"rate": "+0%", "pitch": "+0Hz", "volume": "+0%"}
+                ))
+
+            self.assertTrue(output.is_file())
+            self.assertEqual(len(boundaries), 1)
+            sleep.assert_awaited_once_with(30)
+
     def test_sentence_and_paragraph_boundaries_get_distinct_pauses(self):
         text = "First thought. Second thought.\n\nNew beat."
         tokens = ["First", "thought", "Second", "thought", "New", "beat"]

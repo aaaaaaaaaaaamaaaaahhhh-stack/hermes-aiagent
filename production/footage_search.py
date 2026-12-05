@@ -20,6 +20,9 @@ def is_vertical_quality_clip(item):
     height = int(item.get("height", 0) or 0)
     orientation = str(item.get("orientation", "")).lower()
 
+    if not path.is_file():
+        return False
+
     if path.suffix.lower() not in VIDEO_EXTENSIONS:
         return False
 

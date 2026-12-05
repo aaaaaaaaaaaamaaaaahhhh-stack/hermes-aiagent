@@ -3,12 +3,14 @@
 
 import argparse
 import asyncio
+import aiohttp
 import hashlib
 import json
 import re
 import subprocess
 import tempfile
 from pathlib import Path
+import sys
 
 import edge_tts
 import edge_tts.communicate as communicate
@@ -26,6 +28,8 @@ communicate.WSS_URL = (
 VOICE = "en-US-AndrewNeural"
 GENERATOR = "production/edge_tts_narration.py"
 CONFIG = Path(__file__).resolve().parents[1] / "audio" / "music_config.json"
+SYNTHESIS_ATTEMPTS = 3
+RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
 
 
 def load_narration_settings():
@@ -37,25 +41,42 @@ def load_narration_settings():
 
 async def synthesize(text, output, settings=None):
     settings = dict(settings or load_narration_settings())
-    communicator = edge_tts.Communicate(
-        text=text, voice=VOICE, rate=settings["rate"], pitch=settings["pitch"],
-        volume=settings["volume"], boundary="WordBoundary",
-    )
-    boundaries = []
-    with output.open("wb") as audio:
-        async for event in communicator.stream():
-            if event["type"] == "audio":
-                audio.write(event["data"])
-            elif event["type"] == "WordBoundary":
-                start_s, end_s = edge_ticks_to_seconds(event.get("offset"), event.get("duration"))
-                boundaries.append({
-                    "text": str(event.get("text", "")),
-                    "start_s": start_s,
-                    "end_s": end_s,
-                })
-    if not boundaries:
-        raise RuntimeError("Edge TTS returned no word-boundary alignment metadata")
-    return boundaries
+    for attempt in range(1, SYNTHESIS_ATTEMPTS + 1):
+        communicator = edge_tts.Communicate(
+            text=text, voice=VOICE, rate=settings["rate"], pitch=settings["pitch"],
+            volume=settings["volume"], boundary="WordBoundary",
+        )
+        boundaries = []
+        try:
+            with output.open("wb") as audio:
+                async for event in communicator.stream():
+                    if event["type"] == "audio":
+                        audio.write(event["data"])
+                    elif event["type"] == "WordBoundary":
+                        start_s, end_s = edge_ticks_to_seconds(event.get("offset"), event.get("duration"))
+                        boundaries.append({
+                            "text": str(event.get("text", "")),
+                            "start_s": start_s,
+                            "end_s": end_s,
+                        })
+            if not boundaries:
+                raise RuntimeError("Edge TTS returned no word-boundary alignment metadata")
+            return boundaries
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            status = getattr(exc, "status", None)
+            retryable = (
+                isinstance(exc, (aiohttp.ClientConnectionError, asyncio.TimeoutError))
+                or status in RETRYABLE_STATUS_CODES
+            )
+            if not retryable or attempt == SYNTHESIS_ATTEMPTS:
+                raise
+            delay = min(60, 30 * attempt) if status == 429 else min(8, 2 ** (attempt - 1))
+            print(
+                f"NARRATION_RETRY=provider attempt={attempt}/{SYNTHESIS_ATTEMPTS} "
+                f"delay={delay}s status={status or 'connection'}",
+                file=sys.stderr,
+            )
+            await asyncio.sleep(delay)
 
 
 def _pause_points(text, boundaries, settings):

@@ -1,4 +1,4 @@
-"""Small, project-owned NVIDIA Nemotron agent with bounded local tools."""
+"""Small, project-owned NVIDIA Nemotron agent with local tools."""
 from __future__ import annotations
 
 import html
@@ -19,8 +19,10 @@ ROOT = Path(__file__).resolve().parent
 ENV_FILE = ROOT / ".env"
 API_URL = os.environ.get("NVIDIA_API_URL", "https://integrate.api.nvidia.com/v1/chat/completions")
 MODEL = os.environ.get("NVIDIA_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b")
-DEFAULT_MAX_TOOL_ROUNDS = 36
 MAX_FILE_BYTES = 300_000
+PROVIDER_ATTEMPTS = 3
+RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
+LAST_AGENT_ERROR: str | None = None
 
 
 def load_local_env() -> None:
@@ -95,11 +97,13 @@ def _run_command(argv: list[str]) -> dict[str, object]:
         allowed_scripts = {
             (ROOT / "production" / name).resolve() for name in (
                 "footage_search.py", "footage_usage.py", "footage_catalog.py",
+                "pexels_downloader.py",
             )
         } | {(ROOT / "audio" / "build_music_catalog.py").resolve()}
         if script not in allowed_scripts:
             raise ValueError("Python command is limited to the project's footage and music catalog tools")
         argv = [sys.executable, str(script), *argv[2:]]
+        timeout = 180 if script.name == "pexels_downloader.py" else 90
     for arg in argv[1:]:
         if arg.startswith("/"):
             try:
@@ -107,7 +111,7 @@ def _run_command(argv: list[str]) -> dict[str, object]:
             except ValueError:
                 raise
     result = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True,
-                            timeout=90, check=False, shell=False)
+                            timeout=timeout, check=False, shell=False)
     return {"exit_code": result.returncode, "stdout": result.stdout[-12000:],
             "stderr": result.stderr[-4000:]}
 
@@ -235,18 +239,14 @@ def _call_tool(name: str, args: dict) -> object:
 
 
 def run_agent(prompt: str) -> str | None:
-    """Run one bounded tool-calling session against the configured Nemotron API."""
+    """Run a tool-calling session against the configured Nemotron API."""
+    global LAST_AGENT_ERROR
+    LAST_AGENT_ERROR = None
     load_local_env()
     api_key = os.environ.get("NVIDIA_API_KEY", "").strip()
-    try:
-        max_tool_rounds = int(os.environ.get("AGENT_MAX_TOOL_ROUNDS", str(DEFAULT_MAX_TOOL_ROUNDS)))
-        if max_tool_rounds < 1:
-            raise ValueError
-    except ValueError:
-        print("AI_AGENT_ERROR=AGENT_MAX_TOOL_ROUNDS must be a positive integer", file=sys.stderr)
-        return None
     if not api_key:
-        print("AI_AGENT_ERROR=missing NVIDIA_API_KEY; add it to this project's private .env", file=sys.stderr)
+        LAST_AGENT_ERROR = "missing NVIDIA_API_KEY; add it to this project's private .env"
+        print(f"AI_AGENT_ERROR={LAST_AGENT_ERROR}", file=sys.stderr)
         return None
     system = (
         "You are the lightweight production agent for this standalone Hermes YouTube project. "
@@ -254,28 +254,59 @@ def run_agent(prompt: str) -> str | None:
         "Prefer web_search and web_open for research, cite exact public URLs in saved source notes, "
         "and use list_directory before reading uncertain paths. For Python commands pass argv arrays "
         "such as [python3, production/footage_search.py, ...]; no shell syntax is available. "
+        "For missing footage, use production/pexels_downloader.py with scene-specific search terms; "
+        "never hardcode or reuse a specific footage filename when a relevant match is unavailable. "
         "Follow the user's stage instructions exactly. Never claim an artifact was written unless "
         "write_file succeeded. Return a concise completion note and the requested marker."
     )
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    for _ in range(max_tool_rounds + 1):
+    empty_responses = 0
+    while True:
         body = {"model": MODEL, "messages": messages, "tools": TOOLS,
                 "tool_choice": "auto", "temperature": 0.2, "max_tokens": 8192}
         try:
-            response = requests.post(API_URL, headers=headers, json=body, timeout=(20, 240))
-            response.raise_for_status()
+            for attempt in range(1, PROVIDER_ATTEMPTS + 1):
+                try:
+                    response = requests.post(API_URL, headers=headers, json=body, timeout=(20, 240))
+                    response.raise_for_status()
+                    break
+                except requests.RequestException as exc:
+                    status = getattr(getattr(exc, "response", None), "status_code", None)
+                    retryable = (
+                        isinstance(exc, (requests.ConnectionError, requests.Timeout))
+                        or status in RETRYABLE_STATUS_CODES
+                    )
+                    if not retryable or attempt == PROVIDER_ATTEMPTS:
+                        raise
+                    delay = min(4, 2 ** (attempt - 1))
+                    print(
+                        f"AI_AGENT_RETRY=provider attempt={attempt}/{PROVIDER_ATTEMPTS} "
+                        f"delay={delay}s error={type(exc).__name__}",
+                        file=sys.stderr,
+                    )
+                    time.sleep(delay)
             choice = response.json()["choices"][0]
             message = choice["message"]
         except (requests.RequestException, ValueError, KeyError, IndexError) as exc:
-            print(f"AI_AGENT_PROVIDER_ERROR={type(exc).__name__}: {str(exc)[:400]}", file=sys.stderr)
+            LAST_AGENT_ERROR = f"{type(exc).__name__}: {str(exc)[:400]}"
+            print(f"AI_AGENT_PROVIDER_ERROR={LAST_AGENT_ERROR}", file=sys.stderr)
             return None
         calls = message.get("tool_calls") or []
         if not calls:
             content = message.get("content")
             if isinstance(content, str) and content.strip():
                 return content.strip()
-            print("AI_AGENT_ERROR=model returned no text or tool calls", file=sys.stderr)
+            empty_responses += 1
+            if empty_responses < 2:
+                print("AI_AGENT_RETRY=model returned no text or tool calls", file=sys.stderr)
+                continue
+            finish_reason = choice.get("finish_reason")
+            LAST_AGENT_ERROR = (
+                "model returned no text or tool calls"
+                + (f" (finish_reason={finish_reason})" if finish_reason else "")
+            )
+            print(f"AI_AGENT_ERROR={LAST_AGENT_ERROR}", file=sys.stderr)
             return None
         messages.append(message)
         for call in calls:
@@ -288,5 +319,3 @@ def run_agent(prompt: str) -> str | None:
                 result_text = json.dumps({"error": f"{type(exc).__name__}: {str(exc)[:500]}"})
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""),
                              "content": result_text[:20000]})
-    print(f"AI_AGENT_ERROR=tool-call limit reached ({max_tool_rounds})", file=sys.stderr)
-    return None

@@ -184,4 +184,4 @@ def download_video(query):
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         query = " ".join(sys.argv[1:])
-        download_video(query)
+        raise SystemExit(0 if download_video(query) else 1)

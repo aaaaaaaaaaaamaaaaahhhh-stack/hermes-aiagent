@@ -79,7 +79,7 @@ jobs:
               start_response="$(gh api --include -X POST "/user/codespaces/${CODESPACE_NAME}/start")"
               start_status="$(sed -n '1s#^HTTP/[^ ]* \([0-9][0-9][0-9]\).*#\1#p' <<<"$start_response")"
               case "$start_status" in
-                200) started_by_workflow=true ;;
+                200|202) started_by_workflow=true ;;
                 304) started_by_workflow=false ;;
                 *) echo "Codespace start request returned an unexpected status." >&2; exit 2 ;;
               esac
