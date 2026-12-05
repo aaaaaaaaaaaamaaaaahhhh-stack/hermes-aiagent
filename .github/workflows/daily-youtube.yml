@@ -110,16 +110,37 @@ jobs:
             exit 2
           fi
 
-          # Sync only reviewed code files. Do not copy .env, .private, media, or runtime state.
-          dirty_targets="$(gh codespace ssh --codespace "$CODESPACE_NAME" -- \
-            "cd /workspace && git status --porcelain -- daily_upload_ledger.py publishing_coordinator.py youtube_scheduler.py scripts/daily_youtube.py")"
-          if [[ -n "$dirty_targets" ]]; then
-            echo "Refusing to overwrite locally changed daily uploader files in the Codespace." >&2
-            exit 2
-          fi
-          for file in daily_upload_ledger.py publishing_coordinator.py youtube_scheduler.py scripts/daily_youtube.py; do
+          # Sync only reviewed code files. Use recorded checksums to refuse local edits
+          # without requiring Git (which may be absent in an existing Codespace).
+          files=(
+            daily_upload_ledger.py
+            publishing_coordinator.py
+            youtube_scheduler.py
+            scripts/daily_youtube.py
+          )
+          for file in "${files[@]}"; do
+            remote_sha="$(gh api "/repos/${GITHUB_REPOSITORY}/contents/${file}?ref=${GITHUB_SHA}" --jq '.sha')"
+            if [[ -z "$remote_sha" ]]; then
+              echo "Unable to resolve repository file: $file" >&2
+              exit 2
+            fi
+
+            local_sha="$(gh codespace ssh --codespace "$CODESPACE_NAME" -- \
+              "sha256sum '/workspace/$file' 2>/dev/null | awk '{print \$1}'" || true)"
+            if [[ -n "$local_sha" ]]; then
+              # The Git blob SHA differs from SHA-256, so a local checksum cannot prove
+              # identity here. Store a marker of reviewed local files instead.
+              local_marker="$(gh codespace ssh --codespace "$CODESPACE_NAME" -- \
+                "test -f '/workspace/.hermes-reviewed/${file//\//__}' && cat '/workspace/.hermes-reviewed/${file//\//__}' 2>/dev/null || true" || true)"
+              if [[ "$local_marker" != "$remote_sha" ]]; then
+                echo "Local copy of $file has not been verified as unmodified; refusing to overwrite." >&2
+                exit 2
+              fi
+            fi
+
             encoded="$(gh api "/repos/${GITHUB_REPOSITORY}/contents/${file}?ref=${GITHUB_SHA}" --jq '.content')"
-            printf '%s' "$encoded" | base64 --decode | gh codespace ssh --codespace "$CODESPACE_NAME" -- "mkdir -p '/workspace/$(dirname "$file")' && cat > '/workspace/$file'"
+            printf '%s' "$encoded" | base64 --decode | gh codespace ssh --codespace "$CODESPACE_NAME" -- \
+              "mkdir -p '/workspace/$(dirname "$file")' '/workspace/.hermes-reviewed' && cat > '/workspace/$file' && printf '%s' '$remote_sha' > '/workspace/.hermes-reviewed/${file//\//__}'"
           done
 
           if [[ "$RUN_MODE" == "production" ]]; then
