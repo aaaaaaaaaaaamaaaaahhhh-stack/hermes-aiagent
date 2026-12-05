@@ -11,7 +11,7 @@ From this directory:
 ./run.sh --run
 ```
 
-`--run` starts a production cycle and can render media and schedule a YouTube upload through the included scheduler adapter. Calling `./run.sh` without arguments also starts production. Do not use either form as a dry run. The launcher creates a local Python virtual environment and installs the project's Python requirements on first use. FFmpeg and ffprobe must be installed on the machine.
+`--run` starts a production cycle and can render media and schedule a YouTube upload through the included scheduler adapter. Generated videos are limited to 15 seconds; longer renders are rejected before upload. Calling `./run.sh` without arguments also starts production. Do not use either form as a dry run. The launcher creates a local Python virtual environment and installs the project's Python requirements on first use. FFmpeg and ffprobe must be installed on the machine.
 
 The project reads `.env` from this directory. If `.env` is missing, `run.sh` creates it from `.env.example` and stops. Add `NVIDIA_API_KEY` and `PEXELS_API_KEY` there, then rerun. The configured defaults use NVIDIA's OpenAI-compatible chat completions endpoint and the current Nemotron model. Optional `APIFY_API_TOKEN` enables its existing trend research path. During production, the agent searches the local footage library first and downloads scene-matched portrait footage from Pexels when no suitable local clip is available.
 

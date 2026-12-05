@@ -39,6 +39,7 @@ LOG_DIR.mkdir(parents=True, exist_ok=True)
 MEMORY_DIR.mkdir(parents=True, exist_ok=True)
 ACTIVE_ACTIVITY = None
 LAST_HERMES_FAILURE_KIND = None
+MAX_VIDEO_DURATION_SECONDS = 15.0
 
 
 def activity(stage, action, status, details=None, *, source="orchestrator", duration_s=None, error=None):
@@ -571,6 +572,17 @@ def _repair_unavailable_footage(project, manifest_path):
     return replacements
 
 
+def _validate_rendered_duration(path, *, max_duration_s=MAX_VIDEO_DURATION_SECONDS):
+    duration_s, _, _, _ = probe_footage(path)
+    if duration_s <= 0:
+        raise ValueError("could not determine rendered video duration")
+    if duration_s > max_duration_s:
+        raise ValueError(
+            f"rendered video is {duration_s:.3f}s; maximum is {max_duration_s:.1f}s"
+        )
+    return duration_s
+
+
 def _load_staged_metadata(path, base_manifest=None):
     """Read staged metadata or a manifest, tolerating chat footers and rewrites.
 
@@ -788,9 +800,10 @@ CURRENT-CYCLE CONTEXT:
 GLOBAL EDITORIAL RULES:
 - Channel niche: everyday social psychology, human behaviour, relationships, social dynamics, communication, and practical social skills.
 - Audience: English-speaking young adults. Use recognizable everyday situations and plain, engaging English.
+- The finished video must never exceed 15 seconds. Target 10–13 seconds including narration pauses.
 - Do not switch topic, broaden into unrelated general knowledge, or copy creator titles/scripts.
 - Never invent research findings, statistics, sources, experts, trends, or causal claims.
-- Aim for 45–55 seconds of natural narration; keep the finished Short under 60 seconds where possible without rushing or cutting content.
+- Keep each Short focused on one useful point, with no intro, padding, or extended transitions.
 - Hook from frame zero: immediate spoken line, visible action/reaction, and concise on-screen text. No intro, logo, greeting, or fade-in.
 - Use purposeful visual changes, readable synchronized captions, and a clear payoff.
 - Do not run AI QC, content audits, hook audits, post-render reviews, approval scores, or audio validation.
@@ -828,7 +841,8 @@ For each hook candidate include format, exact_line, visual_opening, clarity, cur
 emotional_relevance, credibility, and immediate_comprehension. Select one strongest truthful
 hook and record selected_hook, selected_hook_format, and selection_reason. Include no fake
 urgency, unsupported authority, or sensational claims. Keep the promise narrow enough to fulfil
-in a 45–55 second narration. Do not write the full script or choose titles yet.
+in a 10–13 second narration of 20–25 spoken words; the finished video must not exceed 15 seconds.
+Do not write the full script or choose titles yet.
 End your response with STRATEGY_FILE={strategy_path}.
 """
     if _run_cycle_stage("content_strategy", strategy_prompt, [strategy_path]) is None:
@@ -843,7 +857,8 @@ Use the selected hook verbatim as the first spoken line. Explain one idea clearl
 two familiar examples, preserve factual caveats, and deliver the promised payoff. Write natural
 spoken English, not an essay. Use purposeful commas and sentence breaks for natural breath
 pauses; avoid decorative ellipses and punctuation that could confuse narration alignment. Target
-45–55 seconds without padding or rushing.
+20–25 spoken words and 10–13 seconds including pauses. The finished video must not exceed
+15 seconds. Use one concise example; do not pad or rush.
 Update the existing canonical manifest at exactly {manifest_path}. Preserve cycle_id,
 selected_topic, output, and all existing required keys. Add topic_evaluation copied from the
 selector result, viewer_relevance, script_path, hook, and retention (selected hook, candidates,
@@ -922,8 +937,9 @@ string keys mood and atmosphere plus numeric energy, intensity, and tension valu
 Do not write music_intent as prose or a list. Describe the video's overall mood, music mood,
 energy (0–1), emotional intensity (0–1), tension (0–1), and desired atmosphere in those fields.
 Python selects the local music path automatically; do not set music to a filesystem path.
-Add a context-aware audio_plan.sfx_events list, normally 4–8 purposeful events for a 45–55 second
-Short when appropriate local effects exist. Each event should include event_id, category, anchor_text
+Add a context-aware audio_plan.sfx_events list, normally 1–3 purposeful events for a 10–13 second
+Short when appropriate local effects exist. Keep the total storyboard within 15 seconds and do not
+add holds or transition tails beyond the narration. Each event should include event_id, category, anchor_text
 (an exact short phrase from the script), purpose, volume (0–1), and optional duration_s/fade_in_s/
 fade_out_s. Choose transitions, reveals, impacts, ambience, or suspense only where the visual and
 spoken moment supports them; do not invent exact timestamps or asset paths. Do not synthesize
@@ -1010,12 +1026,26 @@ list the directory first, then read specific files. Do not edit or rebuild foota
     if not output_path.is_file():
         activity("production", "render", "FAILED", error="renderer did not create the canonical output")
         return False
+    try:
+        rendered_duration_s = _validate_rendered_duration(output_path)
+    except (OSError, ValueError) as exc:
+        activity("production", "render_duration_validation", "FAILED", {
+            "maximum_duration_s": MAX_VIDEO_DURATION_SECONDS,
+        }, error=exc)
+        log(
+            "STAGE_FAILED=render; rendered video exceeded the 15-second limit "
+            f"or could not be measured: {exc}"
+        )
+        return False
     project = json.loads(manifest_path.read_text(encoding="utf-8"))
     render_hash = hashlib.sha256(output_path.read_bytes()).hexdigest()
     project["output"] = str(output_path)
     project["artifact_sha256"] = render_hash
     atomic_json(manifest_path, project)
-    activity("production", "render", "SUCCESS", {"output": str(output_path), "artifact_sha256": render_hash})
+    activity("production", "render", "SUCCESS", {
+        "output": str(output_path), "artifact_sha256": render_hash,
+        "duration_s": rendered_duration_s,
+    })
 
     # 8. Generate SEO metadata after rendering, then fail closed on every required field.
     before_metadata = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -1092,7 +1122,7 @@ METADATA_FILE={metadata_stage_path}.
             "path": str(output_path),
             "artifact_sha256": hashlib.sha256(output_path.read_bytes()).hexdigest(),
             "size_bytes": output_path.stat().st_size,
-            "duration_s": None,
+            "duration_s": rendered_duration_s,
         }
         defects = metadata_defects(metadata)
         log(f"METADATA_PRE_SCHEDULE_VALIDATION={'PASS' if not defects else 'FAIL'}; upload_not_blocked=true")

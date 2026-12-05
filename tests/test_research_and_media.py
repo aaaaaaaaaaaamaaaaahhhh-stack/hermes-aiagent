@@ -122,6 +122,21 @@ class FootageFallbackTests(unittest.TestCase):
                 )
 
 
+class VideoDurationLimitTests(unittest.TestCase):
+    def test_rendered_video_must_not_exceed_fifteen_seconds(self):
+        with patch.object(orchestrator, "probe_footage", return_value=(15.0, 1080, 1920, "vertical")):
+            self.assertEqual(orchestrator._validate_rendered_duration("video.mp4"), 15.0)
+
+        with patch.object(orchestrator, "probe_footage", return_value=(15.01, 1080, 1920, "vertical")):
+            with self.assertRaisesRegex(ValueError, "maximum is 15.0s"):
+                orchestrator._validate_rendered_duration("video.mp4")
+
+    def test_unmeasurable_rendered_duration_is_rejected(self):
+        with patch.object(orchestrator, "probe_footage", return_value=(0.0, 0, 0, "unknown")):
+            with self.assertRaisesRegex(ValueError, "could not determine"):
+                orchestrator._validate_rendered_duration("video.mp4")
+
+
 class SEOAndTopicTests(unittest.TestCase):
     def test_metadata_compatibility_generates_no_candidates(self):
         def forbidden_client(*args, **kwargs):
