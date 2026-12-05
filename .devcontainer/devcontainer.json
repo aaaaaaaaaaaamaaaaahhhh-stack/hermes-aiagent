@@ -1,11 +1,13 @@
 {
   "name": "Hermes YouTube standalone",
   "build": { "dockerfile": "../Dockerfile", "context": ".." },
+  "features": {
+    "ghcr.io/devcontainers/features/sshd:1": {
+      "version": "latest"
+    }
+  },
   "workspaceFolder": "/workspace",
   "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
-  "features": {
-    "ghcr.io/devcontainers/features/sshd:1": {}
-  },
   "remoteUser": "app",
   "overrideCommand": true
 }
