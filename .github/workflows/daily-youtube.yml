@@ -53,6 +53,28 @@ jobs:
             exit 2
           fi
 
+          # gh api occasionally receives an empty response while the Codespace
+          # control plane is starting up. Retry transient/invalid JSON responses,
+          # then fail with the endpoint context instead of a JSON parser message.
+          gh_api_json() {
+            local endpoint="$1"
+            local response
+            local attempt
+            for attempt in 1 2 3; do
+              if response="$(gh api "$endpoint" 2>/dev/null)" \
+                && jq -e . >/dev/null 2>&1 <<<"$response"; then
+                printf '%s\n' "$response"
+                return 0
+              fi
+              if [[ "$attempt" -lt 3 ]]; then
+                echo "GitHub API returned an empty/invalid response; retry $attempt/3." >&2
+                sleep "$attempt"
+              fi
+            done
+            echo "GitHub API returned empty/invalid JSON after 3 attempts: $endpoint" >&2
+            return 1
+          }
+
           started_by_workflow=false
           stop_if_started() {
             rc=$?
@@ -65,7 +87,7 @@ jobs:
           }
           trap stop_if_started EXIT
 
-          info="$(gh api "/user/codespaces/${CODESPACE_NAME}")"
+          info="$(gh_api_json "/user/codespaces/${CODESPACE_NAME}")"
           repository="$(jq -r '.repository.full_name // empty' <<<"$info")"
           state="$(jq -r '.state // empty' <<<"$info")"
           if [[ "${repository,,}" != "${GITHUB_REPOSITORY,,}" ]]; then
@@ -94,7 +116,7 @@ jobs:
 
           ready=false
           for _ in $(seq 1 40); do
-            state="$(gh api "/user/codespaces/${CODESPACE_NAME}" --jq '.state')"
+            state="$(gh_api_json "/user/codespaces/${CODESPACE_NAME}" | jq -r '.state // empty')"
             if [[ "$state" == "Available" ]]; then
               ready=true
               break
@@ -118,7 +140,7 @@ jobs:
             scripts/daily_youtube.py
           )
           for file in "${files[@]}"; do
-            encoded="$(gh api "/repos/${GITHUB_REPOSITORY}/contents/${file}?ref=${GITHUB_SHA}" --jq '.content')"
+            encoded="$(gh_api_json "/repos/${GITHUB_REPOSITORY}/contents/${file}?ref=${GITHUB_SHA}" | jq -r '.content // empty')"
             if [[ -z "$encoded" ]]; then
               echo "Unable to resolve repository file: $file" >&2
               exit 2
