@@ -1,0 +1,2 @@
+def bounded_provider_call(operation, *, max_attempts=3, base_delay_s=2.0,
+                          max_delay_s=8.0, sleeper=time.sleep):

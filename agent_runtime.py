@@ -21,6 +21,7 @@ API_URL = os.environ.get("NVIDIA_API_URL", "https://integrate.api.nvidia.com/v1/
 MODEL = os.environ.get("NVIDIA_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b")
 MAX_FILE_BYTES = 300_000
 PROVIDER_ATTEMPTS = 3
+EMPTY_RESPONSE_ATTEMPTS = 3
 RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
 LAST_AGENT_ERROR: str | None = None
 
@@ -190,6 +191,7 @@ def _public_url(url: str) -> None:
     except socket.gaierror as exc:
         raise ValueError("web_open could not resolve the public hostname") from exc
 
+
 def _web_open(url: str) -> dict[str, str]:
     current = url
     response = None
@@ -298,8 +300,18 @@ def run_agent(prompt: str) -> str | None:
             if isinstance(content, str) and content.strip():
                 return content.strip()
             empty_responses += 1
-            if empty_responses < 2:
-                print("AI_AGENT_RETRY=model returned no text or tool calls", file=sys.stderr)
+            if empty_responses < EMPTY_RESPONSE_ATTEMPTS:
+                delay = min(4, 2 ** (empty_responses - 1))
+                print(
+                    f"AI_AGENT_RETRY=model returned no text or tool calls "
+                    f"attempt={empty_responses}/{EMPTY_RESPONSE_ATTEMPTS} delay={delay}s",
+                    file=sys.stderr,
+                )
+                time.sleep(delay)
+                messages.append({
+                    "role": "user",
+                    "content": "Continue the requested task now. Do not return an empty response. Use the supplied tools when needed, write the required file exactly as instructed, and finish with a concise completion note and the requested marker.",
+                })
                 continue
             finish_reason = choice.get("finish_reason")
             LAST_AGENT_ERROR = (
