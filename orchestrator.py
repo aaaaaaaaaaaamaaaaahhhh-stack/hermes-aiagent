@@ -139,6 +139,55 @@ def _avoid_recent_title_reuse(metadata, recent_titles):
     metadata["selected_title_trigger"] = choice.get("trigger") or "Distinct from titles used in recent cycles"
     return metadata
 
+
+def _align_title_to_topic(metadata, selected_topic):
+    """Keep the selected publishing title anchored to this cycle's chosen topic."""
+    if not isinstance(metadata, dict) or not str(selected_topic or "").strip():
+        return metadata
+    topic = str(selected_topic).strip()[:100]
+    candidates = metadata.get("title_candidates")
+    candidates = list(candidates) if isinstance(candidates, list) else []
+    valid = [item for item in candidates if isinstance(item, dict)
+             and str(item.get("title") or "").strip()]
+    def candidate_score(item):
+        try:
+            return float(item.get("score") or 0)
+        except (TypeError, ValueError, OverflowError):
+            return 0.0
+    close = [item for item in valid if _title_similarity(item.get("title"), topic) >= 0.35]
+    choice = max(close, key=candidate_score) if close else None
+    title = str(choice.get("title") or "").strip() if choice else topic
+    result = dict(metadata)
+    if choice is None and len(candidates) == 10:
+        # Preserve the ten-candidate metadata contract while replacing the
+        # least-scored suggestion with the authoritative topic.
+        replaceable = [index for index, item in enumerate(candidates)
+                       if isinstance(item, dict) and str(item.get("title") or "").strip().casefold() != title.casefold()]
+        if replaceable:
+            index = min(replaceable, key=lambda i: candidate_score(candidates[i]))
+            candidates[index] = {"title": title,
+                                 "score": candidate_score(candidates[index]),
+                                 "trigger": "Directly reflects the selected topic"}
+            choice = candidates[index]
+    if candidates:
+        result["title_candidates"] = candidates
+    result["title"] = title
+    result["selected_title_score"] = choice.get("score") if choice else 0
+    result["selected_title_trigger"] = (choice.get("trigger") or "Directly reflects the selected topic") if choice else "Directly reflects the selected topic"
+    alternatives = result.get("alternative_titles")
+    if isinstance(alternatives, list):
+        alternatives = [item.get("title", "") if isinstance(item, dict) else item
+                        for item in alternatives]
+        alternatives = [str(item).strip() for item in alternatives
+                        if str(item).strip().casefold() != title.casefold()]
+        for item in [str(candidate.get("title") or "").strip() for candidate in valid]:
+            if len(alternatives) >= 3:
+                break
+            if item and item.casefold() != title.casefold() and item.casefold() not in {str(old).strip().casefold() for old in alternatives}:
+                alternatives.append(item)
+        result["alternative_titles"] = alternatives[:3]
+    return result
+
 def log(message):
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     line = f"[{timestamp}] {safe_text(message, 4000)}"
@@ -1227,6 +1276,8 @@ content strategy at {strategy_path}, and the rendered manifest at {manifest_path
 claims supported by those materials. Choose a clear, accurate title that represents the finished
 Short. Write one strict JSON object to exactly {metadata_stage_path} with these fields:
 - title: the selected title, 1-100 characters.
+- Keep the title tightly aligned with this authoritative selected topic: {selected_topic}
+  Preserve its core subject; a catchy rephrasing is fine, but do not switch to an adjacent idea.
 - title_candidates: exactly 10 distinct title objects, each with title, numeric score, and a
   short trigger. Include the selected title exactly once.
 - alternative_titles: exactly 3 distinct alternatives, none equal to the selected title.
@@ -1265,6 +1316,7 @@ METADATA_FILE={metadata_stage_path}.
     if not isinstance(metadata.get("tags"), list):
         metadata["tags"] = []
     metadata = _avoid_recent_title_reuse(metadata, recent_titles)
+    metadata = _align_title_to_topic(metadata, selected_topic)
     defects = metadata_defects(metadata)
     validation_status = "PASS" if not defects else "FAIL"
     activity("publishing", "metadata_validation", "INFO", {

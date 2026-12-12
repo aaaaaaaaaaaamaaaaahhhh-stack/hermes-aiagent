@@ -160,6 +160,7 @@ jobs:
           files=(
             agent_runtime.py
             orchestrator.py
+            topic_selector.py
             daily_upload_ledger.py
             publishing_coordinator.py
             youtube_scheduler.py

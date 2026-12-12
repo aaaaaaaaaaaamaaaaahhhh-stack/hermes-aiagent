@@ -202,13 +202,23 @@ def _candidate_rows(intelligence: dict | None) -> tuple[list[dict], bool]:
         rows.append({"topic": topic, "theme": category.replace("_", " "),
                      "category": category, "source": "curated_creator_intelligence",
                      "cluster": cluster, "max_creator_title_similarity": round(max_similarity, 3)})
+    usable_clusters = [cluster for cluster in clusters if isinstance(cluster, dict)
+                       and cluster.get("video_ids")]
     if rows:
-        return rows, True
-    fallback = [{"topic": topic, "theme": category.replace("_", " "), "category": category,
-                 "source": "editorial_fallback", "cluster": None,
-                 "max_creator_title_similarity": None}
-                for topic, category in FALLBACK_CANDIDATES]
-    return fallback, False
+        return rows, bool(usable_clusters)
+    # Keep creator evidence attached when a fixed creator angle is too similar
+    # to its source titles. Editorial angles remain original, while evidence
+    # describes the matching creator cluster that informed their category.
+    by_category = {str(cluster.get("cluster_id")): cluster for cluster in usable_clusters}
+    fallback = []
+    for topic, category in FALLBACK_CANDIDATES:
+        cluster = by_category.get(category)
+        titles = [title_by_id.get(video_id, "") for video_id in cluster.get("video_ids", [])] if cluster else []
+        similarity = max((_similarity(topic, title) for title in titles if title), default=0.0)
+        fallback.append({"topic": topic, "theme": category.replace("_", " "), "category": category,
+                         "source": "creator_informed_editorial_fallback" if cluster else "editorial_fallback",
+                         "cluster": cluster, "max_creator_title_similarity": round(similarity, 3)})
+    return fallback, bool(usable_clusters)
 
 
 def _creator_evidence(candidate: dict, intelligence: dict | None) -> tuple[float | None, dict]:
@@ -264,8 +274,6 @@ def select_topic(creator_intelligence=None, learning_state=None, previously_used
         if not is_minddecoded_topic(topic, category):
             continue
         max_similarity = max((_similarity(topic, title) for title in source_titles), default=0.0)
-        if max_similarity >= 0.55:
-            continue
         editorial = score_topic(topic, candidate["theme"], candidate["source"])
         evidence_score, evidence = _creator_evidence(candidate, creator_intelligence) if evidence_available else (None, {"status": "unavailable", "factors": {}, "weights": _EVIDENCE_WEIGHTS})
         if evidence_score is None:
