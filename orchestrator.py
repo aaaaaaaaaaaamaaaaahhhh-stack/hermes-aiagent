@@ -41,6 +41,8 @@ MEMORY_DIR.mkdir(parents=True, exist_ok=True)
 ACTIVE_ACTIVITY = None
 LAST_HERMES_FAILURE_KIND = None
 MAX_VIDEO_DURATION_SECONDS = 15.0
+MAX_NARRATION_WORDS = 25
+MAX_NARRATION_DURATION_SECONDS = 13.5
 
 
 def activity(stage, action, status, details=None, *, source="orchestrator", duration_s=None, error=None):
@@ -669,6 +671,55 @@ def _validate_rendered_duration(path, *, max_duration_s=MAX_VIDEO_DURATION_SECON
     return duration_s
 
 
+def _spoken_word_count(text):
+    return len(re.findall(r"[\w]+(?:['’][\w]+)*", str(text or ""), flags=re.UNICODE))
+
+
+def _enforce_script_word_limit(script_path, research_path, strategy_path):
+    """Ask the creative model to condense oversized scripts, then enforce the cap."""
+    script_path = Path(script_path)
+    try:
+        strategy = json.loads(Path(strategy_path).read_text(encoding="utf-8"))
+        selected_hook = str(strategy.get("selected_hook") or "").strip()
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        selected_hook = ""
+    for attempt in range(3):
+        try:
+            script = script_path.read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            activity("production", "script_length_guard", "FAILED", error=exc)
+            return False
+        word_count = _spoken_word_count(script)
+        if 1 <= word_count <= MAX_NARRATION_WORDS:
+            activity("production", "script_length_guard", "SUCCESS", {
+                "spoken_words": word_count, "maximum_spoken_words": MAX_NARRATION_WORDS,
+            })
+            return True
+        if attempt == 2:
+            activity("production", "script_length_guard", "FAILED", {
+                "spoken_words": word_count, "maximum_spoken_words": MAX_NARRATION_WORDS,
+            }, error="script remained outside the spoken-word limit after two rewrite attempts")
+            log(f"STAGE_FAILED=scriptwriting; spoken word count {word_count} exceeds limit {MAX_NARRATION_WORDS}")
+            return False
+        rewrite_prompt = f"""
+SCRIPT LENGTH CORRECTION — attempt {attempt + 1} of 2
+Read the factual research at {research_path} and strategy at {strategy_path}. Rewrite the
+spoken script at exactly {script_path} to contain no more than {MAX_NARRATION_WORDS} spoken
+words. Keep the selected hook as the exact opening line, preserve the one central factual point
+and its essential caveat, and deliver a clear payoff. Remove secondary examples and all padding.
+Use 20–25 words when the idea allows. Output only the narration in the file; do not modify any
+other artifact. The selected hook must be the exact opening line: {selected_hook}
+The current script has {word_count} spoken words.
+"""
+        if _run_cycle_stage(f"script_length_correction_{attempt + 1}", rewrite_prompt,
+                            [script_path]) is None:
+            activity("production", "script_length_guard", "FAILED", {
+                "spoken_words": word_count, "maximum_spoken_words": MAX_NARRATION_WORDS,
+            }, error="script length correction stage failed")
+            return False
+    return False
+
+
 def _try_agnes_visual(common, *, selected_topic, research_path, strategy_path,
                       script_path, manifest_path, output_path):
     prompt_path = manifest_path.parent / "agnes_video_prompt.txt"
@@ -773,14 +824,14 @@ manifest or generate video in this stage. End with AGNES_PROMPT_FILE={prompt_pat
         activity("production", "agnes_video_generation", "WARNING", {
             "fallback": "visual_storyboard",
         }, error=f"{type(exc).__name__}: {exc}")
-        log(f"AGNES_VIDEO=UNAVAILABLE; using existing visual storyboard ({type(exc).__name__})")
+        log(f"AGNES_VIDEO=UNAVAILABLE; using existing visual storyboard ({type(exc).__name__}: {exc})")
         return False
     except (RuntimeError, ImportError) as exc:
         generated_video_path.unlink(missing_ok=True)
         activity("production", "agnes_video_generation", "WARNING", {
             "fallback": "visual_storyboard",
         }, error=f"{type(exc).__name__}: {exc}")
-        log(f"AGNES_VIDEO=UNAVAILABLE; using existing visual storyboard ({type(exc).__name__})")
+        log(f"AGNES_VIDEO=UNAVAILABLE; using existing visual storyboard ({type(exc).__name__}: {exc})")
         return False
 
     activity("production", "agnes_video_generation", "SUCCESS", {
@@ -1084,6 +1135,8 @@ End with SCRIPT_FILE={script_path} and PROJECT_MANIFEST={manifest_path}.
 """
     if _run_cycle_stage("scriptwriting", script_prompt, [script_path, manifest_path]) is None:
         return False
+    if not _enforce_script_word_limit(script_path, research_path, strategy_path):
+        return False
 
     # Enforce the cycle identity and selector decision before downstream work.
     try:
@@ -1222,6 +1275,24 @@ list the directory first, then read specific files. Do not edit or rebuild foota
     if not narration_path.is_file() or not timings_path.is_file() or not source_path.is_file():
         activity("production", "narration_generation", "FAILED", error="generator metadata is incomplete")
         return False
+    try:
+        narration_timing = json.loads(timings_path.read_text(encoding="utf-8"))
+        narration_duration = float(narration_timing.get("audio_duration_s") or 0)
+        if not 0 < narration_duration <= MAX_NARRATION_DURATION_SECONDS:
+            raise ValueError(
+                f"narration is {narration_duration:.3f}s; maximum is "
+                f"{MAX_NARRATION_DURATION_SECONDS:.1f}s"
+            )
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        activity("production", "narration_duration_guard", "FAILED", {
+            "maximum_duration_s": MAX_NARRATION_DURATION_SECONDS,
+        }, error=exc)
+        log(f"STAGE_FAILED=narration; narration must be at most {MAX_NARRATION_DURATION_SECONDS:.1f}s: {exc}")
+        return False
+    activity("production", "narration_duration_guard", "SUCCESS", {
+        "duration_s": narration_duration,
+        "maximum_duration_s": MAX_NARRATION_DURATION_SECONDS,
+    })
     project = json.loads(manifest_path.read_text(encoding="utf-8"))
     project["narration"] = str(narration_path)
     atomic_json(manifest_path, project)

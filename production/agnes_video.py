@@ -18,6 +18,9 @@ POLL_ATTEMPTS = 90
 POLL_INTERVAL_SECONDS = 10
 MAX_VIDEO_BYTES = 250 * 1024 * 1024
 MAX_REDIRECTS = 5
+SUBMISSION_ATTEMPTS = 4
+QUEUE_RETRY_DELAYS_SECONDS = (20, 40, 60)
+RETRYABLE_SUBMISSION_STATUSES = {429, 502, 503, 504}
 
 
 class AgnesGenerationError(RuntimeError):
@@ -75,6 +78,60 @@ def _download_response(url: str):
     raise AgnesGenerationError("Agnes download exceeded the redirect limit")
 
 
+def _submission_error(response) -> tuple[str, int | None]:
+    """Extract only the provider error code and HTTP status for retry decisions."""
+    status = getattr(response, "status_code", None)
+    code = ""
+    try:
+        payload = response.json()
+    except (AttributeError, ValueError, requests.RequestException):
+        payload = None
+    if isinstance(payload, dict):
+        code = str(payload.get("code") or "").strip().lower()
+    return code, status
+
+
+def _submit_video(headers: dict, prompt: str, sleep) -> dict:
+    request = {
+        "model": MODEL,
+        "prompt": prompt,
+        "seconds": "12",
+        "mode": "text",
+        "size": "720P",
+        "aspect_ratio": "9:16",
+    }
+    for attempt in range(SUBMISSION_ATTEMPTS):
+        try:
+            response = requests.post(
+                f"{BASE_URL}/v1/videos", headers=headers, json=request,
+                timeout=(20, 120),
+            )
+            response.raise_for_status()
+            submission = response.json()
+        except (requests.RequestException, ValueError) as exc:
+            code, status = _submission_error(getattr(exc, "response", None))
+            retryable = code == "video_queue_full" or status in RETRYABLE_SUBMISSION_STATUSES
+            if retryable and attempt + 1 < SUBMISSION_ATTEMPTS:
+                delay = QUEUE_RETRY_DELAYS_SECONDS[min(attempt, len(QUEUE_RETRY_DELAYS_SECONDS) - 1)]
+                print(f"AGNES_SUBMISSION_RETRY={attempt + 1}/{SUBMISSION_ATTEMPTS - 1}; code={code or status}; delay={delay}s", flush=True)
+                sleep(delay)
+                continue
+            reason = code or (f"HTTP {status}" if status else type(exc).__name__)
+            raise AgnesGenerationError(f"Agnes submission failed: {reason}") from exc
+
+        if isinstance(submission, dict) and str(submission.get("code") or "").strip().lower() == "video_queue_full":
+            if attempt + 1 < SUBMISSION_ATTEMPTS:
+                delay = QUEUE_RETRY_DELAYS_SECONDS[min(attempt, len(QUEUE_RETRY_DELAYS_SECONDS) - 1)]
+                print(f"AGNES_SUBMISSION_RETRY={attempt + 1}/{SUBMISSION_ATTEMPTS - 1}; code=video_queue_full; delay={delay}s", flush=True)
+                sleep(delay)
+                continue
+            raise AgnesGenerationError("Agnes submission failed: video_queue_full after bounded retries")
+        if not isinstance(submission, dict):
+            raise AgnesGenerationError("Agnes returned an invalid submission response")
+        return submission
+    raise AgnesGenerationError("Agnes submission exhausted its retry limit")
+
+
 def _download_video(url: str, output_path: Path) -> None:
     response = _download_response(url)
     temporary_path: str | None = None
@@ -126,28 +183,7 @@ def generate_video(prompt: str, output_path: str | Path, *,
         raise AgnesGenerationError("AGNES_API_KEY is not configured")
 
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    try:
-        response = requests.post(
-            f"{BASE_URL}/v1/videos",
-            headers=headers,
-            json={
-                "model": MODEL,
-                "prompt": prompt,
-                "seconds": "12",
-                "mode": "text",
-                "size": "720P",
-                "aspect_ratio": "9:16",
-            },
-            timeout=(20, 120),
-        )
-        response.raise_for_status()
-        submission = response.json()
-    except (requests.RequestException, ValueError) as exc:
-        raise AgnesGenerationError(
-            f"Agnes submission failed: {type(exc).__name__}"
-        ) from exc
-    if not isinstance(submission, dict):
-        raise AgnesGenerationError("Agnes returned an invalid submission response")
+    submission = _submit_video(headers, prompt, sleep)
     video_id = submission.get("video_id") or submission.get("id")
     if not isinstance(video_id, str) or not video_id.strip():
         raise AgnesGenerationError("Agnes submission returned no video ID")
