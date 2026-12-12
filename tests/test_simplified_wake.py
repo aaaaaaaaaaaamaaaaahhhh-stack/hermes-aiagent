@@ -13,7 +13,7 @@ import orchestrator
 
 class SimplifiedWakeTests(unittest.TestCase):
     def setUp(self):
-        self.config = {"enabled": True, "timezone": "Asia/Kathmandu",
+        self.config = {"enabled": True, "timezone": "Europe/London",
                        "active_start": "00:00", "active_end": "23:59",
                        "minimum_buffer": 6, "buffer_target": 6,
                        "maximum_buffer": 9, "target_uploads_per_day": 1}

@@ -1,11 +1,11 @@
 {
   "enabled": true,
-  "timezone": "Asia/Kathmandu",
+  "timezone": "Europe/London",
   "active_start": "05:00",
   "active_end": "21:00",
   "check_interval_hours": 2,
   "target_uploads_per_day": 2,
-  "publish_times_local": ["08:00", "18:00"],
+  "publish_times_local": ["09:00", "18:00"],
   "minimum_publish_gap_hours": 6,
   "minimum_buffer": 10,
   "buffer_target": 12,

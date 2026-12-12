@@ -16,7 +16,7 @@ sys.path.insert(0, str(BASE))
 from activity_monitor import safe_text
 APIFY_ENV = Path(__file__).resolve().parents[1] / ".env"
 APIFY_ACTOR = "2iWLixGxQU1GSSzci"
-TIMEZONE = ZoneInfo("Asia/Kathmandu")
+TIMEZONE = ZoneInfo("Europe/London")
 
 APIFY_DIR = BASE / "research" / "apify"
 SELECTION_FILE = APIFY_DIR / "daily_selection.json"
@@ -325,7 +325,7 @@ def main():
     # Even a failure will not trigger another Apify run on the same day.
     attempt = {
         "local_date": today,
-        "timezone": "Asia/Kathmandu",
+        "timezone": "Europe/London",
         "status": "collection_attempted",
         "selected_sound": None,
     }
@@ -349,7 +349,7 @@ def main():
 
         result = {
             "local_date": today,
-            "timezone": "Asia/Kathmandu",
+            "timezone": "Europe/London",
             "selection_policy": POLICY_VERSION,
             "status": "selected" if selected else "no_suitable_sound",
             "snapshot_path": str(snapshot_path),

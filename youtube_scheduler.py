@@ -26,7 +26,7 @@ if str(PROJECT_BASE) not in sys.path:
 TOKEN = BASE / "token.json"
 SCOPES = ["https://www.googleapis.com/auth/youtube"]
 UPLOAD_HISTORY = BASE / "upload_history.json"
-PUBLISH_TIMEZONE = ZoneInfo("Asia/Kathmandu")
+PUBLISH_TIMEZONE = ZoneInfo("Europe/London")
 
 
 def normalized_text(value: object) -> str:
@@ -191,14 +191,15 @@ def schedule_video(
     digest = file_sha256(video_path)
     run_id = os.environ.get("HERMES_DAILY_RUN_ID") or f"direct-{uuid.uuid4()}"
     day = os.environ.get("HERMES_DAILY_UPLOAD_DATE") or DailyUploadLedger.day_key()
+    slot = os.environ.get("HERMES_DAILY_UPLOAD_SLOT", "morning")
     try:
         datetime.strptime(day, "%Y-%m-%d")
     except ValueError as exc:
-        raise DailyLedgerError("HERMES_DAILY_UPLOAD_DATE must be an ISO Nepal date") from exc
+        raise DailyLedgerError("HERMES_DAILY_UPLOAD_DATE must be an ISO local date") from exc
     ledger = DailyUploadLedger(BASE)
     with ledger.upload_lock():
         recent = recent_channel_videos(youtube)
-        current = ledger.entry(day)
+        current = ledger.entry(day, slot)
         baseline_ids = (current.get("baseline_video_ids", []) if current
                         and current.get("run_id") == run_id else
                         [str(video["id"]) for video in recent if video.get("id")])
@@ -208,7 +209,7 @@ def schedule_video(
             "title": title,
             "description": description,
             "publish_at": (publish_at.isoformat() if hasattr(publish_at, "isoformat") else str(publish_at)),
-        })
+        }, slot=slot)
         try:
             video_id = coordinator.schedule(
                 digest=digest,
@@ -226,19 +227,20 @@ def schedule_video(
                     or not coordinator._same_metadata(confirmed, title, description)):
                 ledger.mark_uncertain(day, run_id,
                     "scheduler returned an ID but YouTube did not confirm matching metadata and schedule",
-                    [video_id])
+                    [video_id], slot=slot)
                 raise RuntimeError("YouTube did not confirm the scheduled video by ID")
             ledger.mark_succeeded(day, run_id, video_id, {
                 "source": "YouTube videos.list by returned video ID",
                 "privacy_status": (confirmed.get("status") or {}).get("privacyStatus"),
                 "publish_at": (confirmed.get("status") or {}).get("publishAt"),
-            })
+            }, slot=slot)
             return video_id
         except Exception as exc:
-            current = ledger.entry(day)
+            current = ledger.entry(day, slot)
             if current and current.get("status") == "uploading":
                 ledger.mark_uncertain(day, run_id,
-                    f"scheduler raised {type(exc).__name__} after the daily upload was reserved")
+                    f"scheduler raised {type(exc).__name__} after the daily upload was reserved",
+                    slot=slot)
             raise
 
 

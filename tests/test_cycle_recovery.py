@@ -42,15 +42,16 @@ class CycleRecoveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             config = root / "scheduler.json"
-            history = root / ".hermes" / "youtube" / "upload_history.json"
+            history = root / ".private" / "youtube" / "upload_history.json"
             history.parent.mkdir(parents=True)
             config.write_text(json.dumps({
-                "timezone": "Asia/Kathmandu", "target_uploads_per_day": 2,
-                "publish_times_local": ["08:00", "18:00"],
+                "timezone": "Europe/London", "target_uploads_per_day": 2,
+                "publish_times_local": ["09:00", "18:00"],
                 "minimum_publish_gap_hours": 6,
             }))
             history.write_text(json.dumps({"files": {}}))
             with patch.object(orchestrator, "SCHEDULER_CONFIG", config), \
+                 patch.object(orchestrator, "UPLOAD_HISTORY", history), \
                  patch.object(orchestrator.Path, "home", return_value=root), \
                  patch.object(orchestrator, "datetime", FixedDateTime):
                 first = orchestrator.next_available_publish_time()

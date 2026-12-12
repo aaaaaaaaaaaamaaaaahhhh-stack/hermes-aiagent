@@ -2,7 +2,12 @@ name: Daily YouTube automation
 
 on:
   schedule:
-    - cron: "15 0 * * *"
+    # Start production at 04:00/14:00 UK time for the 09:00/18:00 publishing slots.
+    # GitHub cron is UTC, so include both GMT and BST times and gate below.
+    - cron: "0 3 * * *"
+    - cron: "0 4 * * *"
+    - cron: "0 13 * * *"
+    - cron: "0 14 * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -12,6 +17,14 @@ on:
           - dry-run
           - production
         default: dry-run
+        required: true
+      slot:
+        description: UK-local upload slot for a manual production run
+        type: choice
+        options:
+          - morning
+          - evening
+        default: morning
         required: true
 
 concurrency:
@@ -30,6 +43,7 @@ jobs:
       CODESPACE_NAME: ${{ vars.HERMES_CODESPACE_NAME }}
       DAILY_YOUTUBE_ENABLED: ${{ vars.DAILY_YOUTUBE_ENABLED }}
       RUN_MODE: ${{ github.event_name == 'schedule' && 'production' || inputs.mode }}
+      UPLOAD_SLOT: ${{ inputs.slot }}
     steps:
       - name: Start or connect to the existing Codespace and run Hermes
         shell: bash
@@ -52,6 +66,16 @@ jobs:
             echo "Production is disabled. Set Actions variable DAILY_YOUTUBE_ENABLED=true after setup." >&2
             exit 2
           fi
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            case "$(TZ=Europe/London date +%H)" in
+              04) HERMES_DAILY_UPLOAD_SLOT=morning ;;
+              14) HERMES_DAILY_UPLOAD_SLOT=evening ;;
+              *) echo "This UTC cron does not match a UK publishing run; skipping."; exit 0 ;;
+            esac
+          else
+            HERMES_DAILY_UPLOAD_SLOT="${UPLOAD_SLOT:-morning}"
+          fi
+          export HERMES_DAILY_UPLOAD_SLOT
 
           # gh api occasionally receives an empty response while the Codespace
           # control plane is starting up. Retry transient/invalid JSON responses,
@@ -138,8 +162,19 @@ jobs:
             daily_upload_ledger.py
             publishing_coordinator.py
             youtube_scheduler.py
+            orchestrator.py
+            continuous_agent.py
+            growth_workspace/scheduler.json
+            research/daily_trend_manager.py
             scripts/daily_youtube.py
           )
+          dirty_files="$(gh codespace ssh --codespace "$CODESPACE_NAME" -- \
+            "cd /workspace && git status --porcelain -- ${files[*]}")"
+          if [[ -n "$dirty_files" ]]; then
+            echo "Refusing to overwrite locally changed daily uploader files:" >&2
+            printf '%s\n' "$dirty_files" >&2
+            exit 2
+          fi
           for file in "${files[@]}"; do
             encoded="$(gh_api_json "/repos/${GITHUB_REPOSITORY}/contents/${file}?ref=${GITHUB_SHA}" | jq -r '.content // empty')"
             if [[ -z "$encoded" ]]; then
@@ -155,5 +190,5 @@ jobs:
           else
             remote_mode=--check
           fi
-          remote_command="cd /workspace && if [ -x .venv/bin/python ]; then py=.venv/bin/python; else py=python3; fi && PYTHONDONTWRITEBYTECODE=1 \"\$py\" scripts/daily_youtube.py $remote_mode"
+          remote_command="cd /workspace && if [ -x .venv/bin/python ]; then py=.venv/bin/python; else py=python3; fi && HERMES_DAILY_UPLOAD_SLOT=$HERMES_DAILY_UPLOAD_SLOT PYTHONDONTWRITEBYTECODE=1 \"\$py\" scripts/daily_youtube.py $remote_mode"
           gh codespace ssh --codespace "$CODESPACE_NAME" -- "$remote_command"

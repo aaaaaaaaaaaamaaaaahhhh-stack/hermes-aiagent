@@ -108,7 +108,7 @@ class YouTubeSchedulerDailyLedgerTests(unittest.TestCase):
             (base / "upload_history.json").write_text('{"files": {}}', encoding="utf-8")
             ledger = DailyUploadLedger(base)
             ledger.replace_from_recovery({
-                "version": 1, "timezone": "Asia/Kathmandu", "generation": 0, "days": {},
+                "version": 1, "timezone": "Europe/London", "generation": 0, "days": {},
             })
             day = DailyUploadLedger.day_key()
             run_id = "mocked-production-run"

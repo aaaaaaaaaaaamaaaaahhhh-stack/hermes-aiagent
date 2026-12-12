@@ -71,7 +71,7 @@ def is_active_hours(config):
     try:
         from zoneinfo import ZoneInfo
 
-        tz_name = config.get("timezone", "Asia/Kathmandu")
+        tz_name = config.get("timezone", "Europe/London")
         local_now = datetime.now(timezone.utc).astimezone(ZoneInfo(tz_name))
         now_minutes = local_now.hour * 60 + local_now.minute
         start_h, start_m = map(int, start_str.split(":"))

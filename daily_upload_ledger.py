@@ -1,6 +1,6 @@
-"""Durable per-Nepal-day upload state for the existing YouTube publisher.
+"""Durable per-UK-day, per-slot upload state for the existing YouTube publisher.
 
-The ledger provides at-most-one automatic upload attempt per Nepal calendar day.
+The ledger provides at-most-one automatic upload attempt per local publishing slot.
 It deliberately fails closed when an upload outcome cannot be reconciled; it does
 not claim exactly-once delivery across a remote API and local filesystem.
 """
@@ -18,8 +18,10 @@ from typing import Any, Iterator
 from zoneinfo import ZoneInfo
 
 
-TIMEZONE_NAME = "Asia/Kathmandu"
-NEPAL = ZoneInfo(TIMEZONE_NAME)
+TIMEZONE_NAME = "Europe/London"
+LEGACY_TIMEZONE_NAME = "Asia/Kathmandu"
+LOCAL_TIMEZONE = ZoneInfo(TIMEZONE_NAME)
+VALID_SLOTS = {"morning", "evening"}
 VALID_STATUSES = {"in_progress", "uploading", "succeeded", "failed", "uncertain"}
 
 
@@ -47,10 +49,87 @@ class DailyUploadLedger:
 
     @staticmethod
     def day_key(now: datetime | None = None) -> str:
-        now = now or datetime.now(NEPAL)
+        now = now or datetime.now(LOCAL_TIMEZONE)
         if now.tzinfo is None:
             raise ValueError("daily ledger timestamps must be timezone-aware")
-        return now.astimezone(NEPAL).date().isoformat()
+        return now.astimezone(LOCAL_TIMEZONE).date().isoformat()
+
+    @staticmethod
+    def slot_key(day: str, slot: str = "morning") -> str:
+        if "#" in day:
+            parsed_day, parsed_slot = DailyUploadLedger.split_slot_key(day)
+            if slot != "morning" and slot != parsed_slot:
+                raise ValueError("slot conflicts with the supplied slot key")
+            return f"{parsed_day}#{parsed_slot}"
+        if slot not in VALID_SLOTS:
+            raise ValueError(f"unsupported daily upload slot: {slot}")
+        return day if slot == "morning" else f"{day}#evening"
+
+    @staticmethod
+    def split_slot_key(key: str) -> tuple[str, str]:
+        if "#" in key:
+            day, slot = key.rsplit("#", 1)
+        else:
+            day, slot = key, "morning"
+        if slot not in VALID_SLOTS:
+            raise ValueError(f"unsupported daily upload slot key: {key}")
+        return day, slot
+
+    @classmethod
+    def _migrate_legacy_state(cls, data: dict[str, Any]) -> dict[str, Any]:
+        migrated = {
+            "version": data["version"], "timezone": TIMEZONE_NAME,
+            "generation": data.get("generation", 0), "days": {},
+        }
+        for old_day, old_entry in data["days"].items():
+            timestamp_value = (
+                old_entry.get("confirmed_at")
+                or (old_entry.get("upload_attempt") or {}).get("started_at")
+                or old_entry.get("started_at")
+                or (old_entry.get("upload_attempt") or {}).get("publish_at")
+                or (old_entry.get("confirmation") or {}).get("publish_at")
+            )
+            timestamp = None
+            if timestamp_value:
+                try:
+                    timestamp = datetime.fromisoformat(
+                        str(timestamp_value).replace("Z", "+00:00")
+                    )
+                    if timestamp.tzinfo is None:
+                        timestamp = None
+                except ValueError:
+                    timestamp = None
+            if timestamp is None:
+                day = old_day
+                slot = "morning"
+            else:
+                local_time = timestamp.astimezone(LOCAL_TIMEZONE)
+                day = local_time.date().isoformat()
+                slot = "morning" if (local_time.hour, local_time.minute) < (13, 30) else "evening"
+            key = cls.slot_key(day, slot)
+            entry = dict(old_entry)
+            entry["legacy_timezone_migration"] = True
+            if key in migrated["days"]:
+                prior = migrated["days"][key]
+                ids = sorted({
+                    str(value) for value in (
+                        prior.get("video_id"), entry.get("video_id"),
+                        *(prior.get("recovered_video_ids") or []),
+                        *(entry.get("recovered_video_ids") or []),
+                    ) if value
+                })
+                prior.update({
+                    "status": "uncertain",
+                    "video_id": None,
+                    "recovered_video_ids": ids,
+                    "uncertainty": {
+                        "reason": "legacy ledger entries collided while migrating to UK publishing slots",
+                        "candidate_video_ids": ids,
+                    },
+                })
+            else:
+                migrated["days"][key] = entry
+        return migrated
 
     @contextmanager
     def _locked(self, path: Path, *, blocking: bool = True) -> Iterator[None]:
@@ -88,7 +167,8 @@ class DailyUploadLedger:
     @staticmethod
     def _validate_data(data: Any) -> dict[str, Any]:
         if (not isinstance(data, dict) or data.get("version") != 1
-                or data.get("timezone") != TIMEZONE_NAME or not isinstance(data.get("days"), dict)
+                or data.get("timezone") not in {TIMEZONE_NAME, LEGACY_TIMEZONE_NAME}
+                or not isinstance(data.get("days"), dict)
                 or not isinstance(data.get("generation", 0), int)
                 or isinstance(data.get("generation", 0), bool)
                 or data.get("generation", 0) < 0):
@@ -97,10 +177,11 @@ class DailyUploadLedger:
             if not isinstance(key, str) or not isinstance(entry, dict):
                 raise DailyLedgerError("daily upload ledger contains a malformed day entry")
             try:
-                if datetime.fromisoformat(key).date().isoformat() != key:
+                day, _ = DailyUploadLedger.split_slot_key(key)
+                if datetime.fromisoformat(day).date().isoformat() != day:
                     raise ValueError
             except ValueError as exc:
-                raise DailyLedgerError("daily upload ledger contains an invalid Nepal date") from exc
+                raise DailyLedgerError("daily upload ledger contains an invalid local date or slot") from exc
             if entry.get("status") not in VALID_STATUSES:
                 raise DailyLedgerError(f"daily upload ledger has invalid status for {key}")
             if entry.get("status") in {"in_progress", "uploading", "failed", "uncertain", "succeeded"}:
@@ -167,6 +248,13 @@ class DailyUploadLedger:
                 and marker is not None
                 and marker["generation"] == primary["generation"]
                 and marker["sha256"] == self._digest(primary)):
+            if primary["timezone"] == LEGACY_TIMEZONE_NAME:
+                return {
+                    "state": self._migrate_legacy_state(primary),
+                    "recovery_required": True,
+                    "reason": "daily upload ledger timezone changed; YouTube history reconciliation is required",
+                    "fatal": False,
+                }
             return {"state": primary, "recovery_required": False,
                     "reason": "ledger and recovery copies agree", "fatal": False}
 
@@ -188,6 +276,13 @@ class DailyUploadLedger:
                         and primary != backup)
         fatal = bool((candidate is None and marker_exists) or rollback or conflict
                      or (candidate is None and (primary_exists or backup_exists)))
+        if not fatal and candidate and candidate["timezone"] == LEGACY_TIMEZONE_NAME:
+            return {
+                "state": self._migrate_legacy_state(candidate),
+                "recovery_required": True,
+                "reason": "daily upload ledger timezone changed; YouTube history reconciliation is required",
+                "fatal": False,
+            }
         reason = ("daily ledger appears reset or inconsistent; remote recovery is required"
                   if fatal else "daily ledger copies differ; remote reconciliation is required")
         return {"state": candidate, "recovery_required": True, "reason": reason,
@@ -252,8 +347,8 @@ class DailyUploadLedger:
             raise DailyLedgerRecoveryRequired(health["reason"])
         return health["state"]
 
-    def entry(self, day: str) -> dict[str, Any] | None:
-        return self.snapshot()["days"].get(day)
+    def entry(self, day: str, slot: str = "morning") -> dict[str, Any] | None:
+        return self.snapshot()["days"].get(self.slot_key(day, slot))
 
     def update_entry(self, day: str, entry: dict[str, Any]) -> None:
         with self._locked(self.state_lock_path):
@@ -261,10 +356,12 @@ class DailyUploadLedger:
             data["days"][day] = entry
             self._write_unlocked(data)
 
-    def reserve_run(self, day: str, run_id: str, baseline_video_ids: list[str]) -> dict[str, Any]:
+    def reserve_run(self, day: str, run_id: str, baseline_video_ids: list[str],
+                    slot: str = "morning") -> dict[str, Any]:
         with self._locked(self.state_lock_path):
             data = self._load_unlocked()
-            existing = data["days"].get(day)
+            key = self.slot_key(day, slot)
+            existing = data["days"].get(key)
             if existing and existing.get("status") == "succeeded":
                 return existing
             if existing and existing.get("upload_attempt"):
@@ -275,93 +372,101 @@ class DailyUploadLedger:
                 raise DailyUploadBlocked(f"{day} has not been reconciled for a new run")
             entry = {
                 "status": "in_progress", "run_id": run_id,
-                "started_at": datetime.now(NEPAL).isoformat(),
+                "started_at": datetime.now(LOCAL_TIMEZONE).isoformat(),
                 "baseline_video_ids": sorted(set(baseline_video_ids)),
                 "upload_attempt": None,
             }
-            data["days"][day] = entry
+            data["days"][key] = entry
             self._write_unlocked(data)
             return entry
 
     def begin_upload(self, day: str, run_id: str, baseline_video_ids: list[str],
-                     attempt: dict[str, Any]) -> None:
+                     attempt: dict[str, Any], slot: str = "morning") -> None:
         with self._locked(self.state_lock_path):
             data = self._load_unlocked()
+            key = self.slot_key(day, slot)
             for other_day, other in data["days"].items():
-                if other_day == day:
+                if other_day == key:
                     continue
                 if other.get("status") in {"uploading", "uncertain"}:
                     raise DailyUploadBlocked(f"unresolved upload from {other_day} blocks publishing")
-            entry = data["days"].get(day)
+            entry = data["days"].get(key)
             if entry and entry.get("status") == "succeeded":
-                raise DailyUploadBlocked(f"a confirmed upload already exists for Nepal day {day}")
+                raise DailyUploadBlocked(f"a confirmed upload already exists for {key}")
             if entry and entry.get("run_id") not in (None, run_id):
-                raise DailyUploadBlocked(f"Nepal day {day} is reserved by another run")
+                raise DailyUploadBlocked(f"local publishing slot {key} is reserved by another run")
             if entry and entry.get("status") != "in_progress":
-                raise DailyUploadBlocked(f"Nepal day {day} is not in a publishable in-progress state")
+                raise DailyUploadBlocked(f"local publishing slot {key} is not in a publishable state")
             if entry and entry.get("upload_attempt"):
-                raise DailyUploadBlocked(f"Nepal day {day} already has an unresolved upload attempt")
+                raise DailyUploadBlocked(f"local publishing slot {key} has an unresolved upload attempt")
             entry = entry or {
                 "status": "in_progress", "run_id": run_id,
-                "started_at": datetime.now(NEPAL).isoformat(),
+                "started_at": datetime.now(LOCAL_TIMEZONE).isoformat(),
                 "baseline_video_ids": sorted(set(baseline_video_ids)),
             }
             entry["status"] = "uploading"
             entry["run_id"] = run_id
             entry["upload_attempt"] = {**attempt, "status": "uploading",
-                                       "started_at": datetime.now(NEPAL).isoformat()}
-            data["days"][day] = entry
+                                       "started_at": datetime.now(LOCAL_TIMEZONE).isoformat()}
+            data["days"][key] = entry
             self._write_unlocked(data)
 
     def mark_succeeded(self, day: str, run_id: str, video_id: str,
-                       confirmation: dict[str, Any]) -> None:
+                       confirmation: dict[str, Any], slot: str = "morning") -> None:
         if not isinstance(video_id, str) or not video_id.strip():
             raise DailyLedgerError("cannot record success without a confirmed YouTube video ID")
         with self._locked(self.state_lock_path):
             data = self._load_unlocked()
-            entry = data["days"].get(day)
+            key = self.slot_key(day, slot)
+            entry = data["days"].get(key)
             if not entry or entry.get("run_id") != run_id or not entry.get("upload_attempt"):
                 raise DailyLedgerError("daily upload reservation does not match the confirmed upload")
             entry.update({"status": "succeeded", "video_id": video_id,
-                          "confirmed_at": datetime.now(NEPAL).isoformat(),
+                          "confirmed_at": datetime.now(LOCAL_TIMEZONE).isoformat(),
                           "confirmation": confirmation})
             entry["upload_attempt"]["status"] = "succeeded"
-            data["days"][day] = entry
+            data["days"][key] = entry
             self._write_unlocked(data)
 
     def mark_uncertain(self, day: str, run_id: str, reason: str,
-                       candidate_video_ids: list[str] | None = None) -> None:
+                       candidate_video_ids: list[str] | None = None,
+                       slot: str = "morning") -> None:
         with self._locked(self.state_lock_path):
             data = self._load_unlocked()
-            entry = data["days"].get(day)
+            key = self.slot_key(day, slot)
+            entry = data["days"].get(key)
             if not entry or entry.get("run_id") != run_id:
                 raise DailyLedgerError("cannot mark an unknown daily reservation uncertain")
             entry["status"] = "uncertain"
             entry["uncertainty"] = {"reason": str(reason)[:300],
                                     "candidate_video_ids": candidate_video_ids or [],
-                                    "checked_at": datetime.now(NEPAL).isoformat()}
-            data["days"][day] = entry
+                                    "checked_at": datetime.now(LOCAL_TIMEZONE).isoformat()}
+            data["days"][key] = entry
             self._write_unlocked(data)
 
-    def mark_failed_before_upload(self, day: str, run_id: str, reason: str) -> None:
+    def mark_failed_before_upload(self, day: str, run_id: str, reason: str,
+                                  slot: str = "morning") -> None:
         with self._locked(self.state_lock_path):
             data = self._load_unlocked()
-            entry = data["days"].get(day)
+            key = self.slot_key(day, slot)
+            entry = data["days"].get(key)
             if not entry or entry.get("run_id") != run_id or entry.get("upload_attempt"):
                 raise DailyLedgerError("cannot mark failure before upload; upload may have been attempted")
             entry.update({"status": "failed", "failure": str(reason)[:300],
-                          "finished_at": datetime.now(NEPAL).isoformat()})
-            data["days"][day] = entry
+                          "finished_at": datetime.now(LOCAL_TIMEZONE).isoformat()})
+            data["days"][key] = entry
             self._write_unlocked(data)
 
-    def record_history_observation(self, day: str, video_ids: list[str]) -> dict[str, Any]:
-        """Consume a Nepal day when history proves an upload exists despite missing local state."""
+    def record_history_observation(self, day: str, video_ids: list[str],
+                                   slot: str = "morning") -> dict[str, Any]:
+        """Consume a local publishing slot when YouTube history proves an upload exists."""
         ids = sorted(set(video_ids))
         if not ids:
             raise DailyLedgerError("cannot record an empty YouTube history observation")
         with self._locked(self.state_lock_path):
             data = self._load_unlocked()
-            existing = data["days"].get(day)
+            key = self.slot_key(day, slot)
+            existing = data["days"].get(key)
             if existing and existing.get("status") == "succeeded":
                 return existing
             if existing:
@@ -369,7 +474,7 @@ class DailyUploadLedger:
                 run_id = entry.get("run_id")
             else:
                 run_id = f"history-recovery:{ids[0]}"
-                entry = {"run_id": run_id, "started_at": datetime.now(NEPAL).isoformat(),
+                entry = {"run_id": run_id, "started_at": datetime.now(LOCAL_TIMEZONE).isoformat(),
                          "baseline_video_ids": [], "upload_attempt": None}
             if not run_id:
                 raise DailyLedgerError(f"daily ledger entry for {day} has no run ID")
@@ -382,14 +487,14 @@ class DailyUploadLedger:
             }
             if len(ids) == 1 and not existing:
                 entry.update({"status": "succeeded", "video_id": ids[0],
-                              "confirmed_at": datetime.now(NEPAL).isoformat()})
+                              "confirmed_at": datetime.now(LOCAL_TIMEZONE).isoformat()})
             else:
                 entry["status"] = "uncertain"
                 entry["uncertainty"] = {
                     "reason": "YouTube history shows uploads for this day without a matching local success record",
                     "candidate_video_ids": ids,
-                    "checked_at": datetime.now(NEPAL).isoformat(),
+                    "checked_at": datetime.now(LOCAL_TIMEZONE).isoformat(),
                 }
-            data["days"][day] = entry
+            data["days"][key] = entry
             self._write_unlocked(data)
             return entry

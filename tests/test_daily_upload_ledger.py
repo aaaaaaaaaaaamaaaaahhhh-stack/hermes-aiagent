@@ -24,12 +24,12 @@ class DailyUploadLedgerTests(unittest.TestCase):
 
     def initialize(self):
         self.ledger.replace_from_recovery({
-            "version": 1, "timezone": "Asia/Kathmandu", "generation": 0, "days": {},
+            "version": 1, "timezone": "Europe/London", "generation": 0, "days": {},
         })
 
-    def test_nepal_date_changes_at_utc_1815(self):
-        before = datetime(2026, 11, 28, 18, 14, 59, tzinfo=timezone.utc)
-        after = datetime(2026, 11, 28, 18, 15, 0, tzinfo=timezone.utc)
+    def test_uk_date_changes_at_local_midnight(self):
+        before = datetime(2026, 11, 28, 23, 59, 59, tzinfo=timezone.utc)
+        after = datetime(2026, 11, 29, 0, 0, 0, tzinfo=timezone.utc)
         self.assertEqual(self.ledger.day_key(before), "2026-11-28")
         self.assertEqual(self.ledger.day_key(after), "2026-11-29")
 
@@ -48,6 +48,22 @@ class DailyUploadLedgerTests(unittest.TestCase):
         self.assertEqual((self.base / "daily_uploads.json").stat().st_mode & 0o777, 0o600)
         with self.assertRaises(DailyUploadBlocked):
             self.ledger.begin_upload(day, "run-b", [], {"title": "second"})
+
+    def test_morning_and_evening_are_independent_but_each_slot_is_once_only(self):
+        self.initialize()
+        day = "2026-11-29"
+        for slot, run, video_id in (
+            ("morning", "morning-run", "abcdefghijk"),
+            ("evening", "evening-run", "lmnopqrstuv"),
+        ):
+            self.ledger.reserve_run(day, run, [], slot=slot)
+            self.ledger.begin_upload(day, run, [], {"title": slot}, slot=slot)
+            self.ledger.mark_succeeded(day, run, video_id, {"source": "test"}, slot=slot)
+
+        self.assertEqual(self.ledger.entry(day, "morning")["video_id"], "abcdefghijk")
+        self.assertEqual(self.ledger.entry(day, "evening")["video_id"], "lmnopqrstuv")
+        with self.assertRaises(DailyUploadBlocked):
+            self.ledger.begin_upload(day, "morning-retry", [], {"title": "again"}, slot="morning")
 
     def test_interrupted_before_upload_can_be_re_reserved_after_reconciliation(self):
         self.initialize()
@@ -144,6 +160,24 @@ class DailyUploadLedgerTests(unittest.TestCase):
         self.assertEqual(entry["video_id"], "abcdefghijk")
         with self.assertRaises(DailyUploadBlocked):
             self.ledger.begin_upload("2026-11-29", "another-run", [], {"title": "retry"})
+
+    def test_legacy_nepal_ledger_is_migrated_to_uk_slots_before_writes(self):
+        self.ledger.replace_from_recovery({
+            "version": 1, "timezone": "Asia/Kathmandu", "generation": 0,
+            "days": {
+                "2026-11-29": {
+                    "status": "succeeded", "run_id": "old-run", "video_id": "abcdefghijk",
+                    "confirmed_at": "2026-11-29T04:30:00+05:45",
+                    "baseline_video_ids": [], "upload_attempt": None,
+                },
+            },
+        })
+
+        health = self.ledger.recovery_status()
+        self.assertTrue(health["recovery_required"])
+        self.assertFalse(health["fatal"])
+        self.assertEqual(health["state"]["timezone"], "Europe/London")
+        self.assertEqual(health["state"]["days"]["2026-11-28#evening"]["video_id"], "abcdefghijk")
 
 
 if __name__ == "__main__":

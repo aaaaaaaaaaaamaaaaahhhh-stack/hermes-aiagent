@@ -90,8 +90,8 @@ Compare videos of similar duration and format. Do not use a universal retention 
 
 Preserve the existing:
 - YouTube upload and scheduling pipeline.
-- Kathmandu timezone.
-- One-upload-per-day target.
+- Europe/London timezone.
+- Two daily publishing slots, morning and evening.
 - Existing narration requirements.
 - Vertical 9:16 video format.
 - Production validation and reporting contracts.

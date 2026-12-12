@@ -35,6 +35,7 @@ LOG_DIR = BASE_DIR / "logs"
 MEMORY_DIR = BASE_DIR / "memory"
 WORKSPACE = BASE_DIR / "growth_workspace"
 SCHEDULER_CONFIG = WORKSPACE / "scheduler.json"
+UPLOAD_HISTORY = BASE_DIR / ".private" / "youtube" / "upload_history.json"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 MEMORY_DIR.mkdir(parents=True, exist_ok=True)
 ACTIVE_ACTIVITY = None
@@ -215,29 +216,65 @@ def run_hermes(prompt):
     return safe_text(output, 1_000_000)
 
 def next_available_publish_time():
-    """Choose the next configured future time without local quota or gap gates."""
+    """Choose the next unoccupied configured UK-local publishing slot."""
+    config = json.loads(SCHEDULER_CONFIG.read_text(encoding="utf-8"))
+    if not isinstance(config, dict):
+        raise ValueError("scheduler configuration must be an object")
+    zone = ZoneInfo(str(config.get("timezone", "Europe/London")))
+    slot_values = config.get("publish_times_local", ["09:00", "18:00"])
+    if not isinstance(slot_values, list) or not slot_values:
+        raise ValueError("scheduler publish_times_local must contain at least one slot")
+    slot_times = sorted({
+        datetime.strptime(str(value), "%H:%M").time() for value in slot_values
+    })
+    if len(slot_times) != len(slot_values):
+        raise ValueError("scheduler publish_times_local contains duplicate slots")
+    target_per_day = int(config.get("target_uploads_per_day", len(slot_times)))
+    if target_per_day < 1:
+        raise ValueError("scheduler target_uploads_per_day must be positive")
+    minimum_gap = float(config.get("minimum_publish_gap_hours", 0))
+    if minimum_gap < 0:
+        raise ValueError("scheduler minimum_publish_gap_hours cannot be negative")
+
     try:
-        config = json.loads(SCHEDULER_CONFIG.read_text(encoding="utf-8"))
-        zone = ZoneInfo(str(config.get("timezone", "Asia/Kathmandu")))
-        slot_values = config.get("publish_times_local", ["20:45"])
-        if not isinstance(slot_values, list) or not slot_values:
-            slot_values = ["20:45"]
-        slot_times = sorted(datetime.strptime(str(value), "%H:%M").time()
-                            for value in slot_values)
-        now = datetime.now(zone)
-        earliest = now + timedelta(minutes=30)
-        for offset in range(366):
-            candidate_date = now.date() + timedelta(days=offset)
-            for slot in slot_times:
-                candidate = datetime.combine(candidate_date, slot, tzinfo=zone)
-                if candidate <= earliest:
-                    continue
-                return candidate.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
-        fallback = datetime.now(timezone.utc) + timedelta(days=1)
-        return fallback.replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    fallback = datetime.now(timezone.utc) + timedelta(days=1)
-    return fallback.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        history = json.loads(UPLOAD_HISTORY.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        history = {"files": {}}
+    if not isinstance(history, dict) or not isinstance(history.get("files", {}), dict):
+        raise ValueError("YouTube upload history is malformed; publishing is blocked")
+
+    occupied: list[datetime] = []
+    for record in history.get("files", {}).values():
+        if not isinstance(record, dict):
+            raise ValueError("YouTube upload history contains a malformed publishing record")
+        if record.get("status") in {"failed", "cancelled", "deleted"}:
+            continue
+        publish_at = record.get("publish_at")
+        if not publish_at:
+            continue
+        scheduled = datetime.fromisoformat(str(publish_at).replace("Z", "+00:00"))
+        if scheduled.tzinfo is None:
+            raise ValueError("YouTube upload history contains a timezone-free publish time")
+        occupied.append(scheduled.astimezone(zone))
+
+    now = datetime.now(zone)
+    earliest = now + timedelta(minutes=30)
+    for offset in range(366):
+        candidate_date = now.date() + timedelta(days=offset)
+        occupied_today = [item for item in occupied if item.date() == candidate_date]
+        if len(occupied_today) >= target_per_day:
+            continue
+        for slot in slot_times:
+            candidate = datetime.combine(candidate_date, slot, tzinfo=zone)
+            if candidate <= earliest:
+                continue
+            if any(
+                abs((candidate - item).total_seconds()) < minimum_gap * 3600
+                for item in occupied
+            ):
+                continue
+            return candidate.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    raise RuntimeError("no open publishing slot found in the next 366 days")
 
 
 def get_scheduled_buffer_count():

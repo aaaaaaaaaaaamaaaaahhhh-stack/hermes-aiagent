@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the existing Hermes production pipeline at most once per Nepal day."""
+"""Run the existing Hermes production pipeline once per UK-local publishing slot."""
 from __future__ import annotations
 
 import argparse
@@ -22,6 +22,8 @@ from daily_upload_ledger import (
     DailyLedgerRecoveryRequired,
     DailyUploadBlocked,
     DailyUploadLedger,
+    LOCAL_TIMEZONE,
+    VALID_SLOTS,
 )
 
 YOUTUBE_DIR = ROOT / ".private" / "youtube"
@@ -78,7 +80,8 @@ def _reconcile(ledger: DailyUploadLedger, youtube, videos: list[dict[str, Any]])
     """Resolve prior runs from YouTube's uploads playlist; ambiguity blocks retries."""
     data = ledger.snapshot()
     remote_by_id = {video.get("id"): video for video in videos if video.get("id")}
-    for day, entry in sorted(data["days"].items()):
+    for slot_key, entry in sorted(data["days"].items()):
+        day, slot = ledger.split_slot_key(slot_key)
         if entry.get("status") == "succeeded":
             continue
         attempt = entry.get("upload_attempt")
@@ -96,10 +99,11 @@ def _reconcile(ledger: DailyUploadLedger, youtube, videos: list[dict[str, Any]])
             if new_videos:
                 ledger.mark_uncertain(day, run_id,
                     "new channel uploads appeared after a run with no recorded upload attempt",
-                    [str(video.get("id")) for video in new_videos])
+                    [str(video.get("id")) for video in new_videos], slot=slot)
             else:
                 ledger.mark_failed_before_upload(day, run_id,
-                    "reconciled with YouTube; no upload attempt or new channel video was found")
+                        "reconciled with YouTube; no upload attempt or new channel video was found",
+                        slot=slot)
             continue
 
         exact: list[dict[str, Any]] = []
@@ -120,16 +124,18 @@ def _reconcile(ledger: DailyUploadLedger, youtube, videos: list[dict[str, Any]])
                     and (confirmed.get("status") or {}).get("privacyStatus") == "private"
                     and _same_instant((confirmed.get("status") or {}).get("publishAt"), attempt.get("publish_at"))):
                 ledger.mark_succeeded(day, run_id, video_id,
-                    {"source": "YouTube uploads playlist and videos.list", "reconciled": True})
+                    {"source": "YouTube uploads playlist and videos.list", "reconciled": True},
+                    slot=slot)
                 continue
         ids = [str(video.get("id")) for video in (related or new_videos)]
         ledger.mark_uncertain(day, run_id,
-            "upload was attempted; YouTube reconciliation did not prove one matching scheduled video", ids)
+            "upload was attempted; YouTube reconciliation did not prove one matching scheduled video",
+            ids, slot=slot)
 
 
 def _state_from_upload_history(videos: list[dict[str, Any]], current_day: str) -> dict[str, Any]:
     """Rebuild a lost first-generation ledger from the owner's complete uploads list."""
-    grouped: dict[str, list[dict[str, Any]]] = {}
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
     all_ids: set[str] = set()
     for video in videos:
         video_id = video.get("id")
@@ -144,21 +150,21 @@ def _state_from_upload_history(videos: list[dict[str, Any]], current_day: str) -
             raise DailyLedgerError("YouTube history contains an invalid upload timestamp") from exc
         if timestamp.tzinfo is None:
             raise DailyLedgerError("YouTube history contains a timezone-free upload timestamp")
-        day = DailyUploadLedger.day_key(timestamp)
-        grouped.setdefault(day, []).append(video)
+        day, slot = _local_day_slot(timestamp)
+        grouped.setdefault((day, slot), []).append(video)
         all_ids.add(video_id)
 
     data: dict[str, Any] = {
-        "version": 1, "timezone": "Asia/Kathmandu", "generation": 0,
+        "version": 1, "timezone": "Europe/London", "generation": 0,
         "days": {},
     }
-    for day, entries in grouped.items():
+    for (day, slot), entries in grouped.items():
         ids = sorted({str(video["id"]) for video in entries})
-        recovered = day != current_day or len(ids) == 1
-        data["days"][day] = {
-            "status": "succeeded" if recovered else "uncertain",
+        key = DailyUploadLedger.slot_key(day, slot)
+        data["days"][key] = {
+            "status": "succeeded" if len(ids) == 1 else "uncertain",
             "run_id": f"history-recovery:{ids[0]}",
-            "video_id": ids[0] if recovered else None,
+            "video_id": ids[0] if len(ids) == 1 else None,
             "recovered_video_ids": ids,
             "baseline_video_ids": [],
             "upload_attempt": None,
@@ -168,9 +174,9 @@ def _state_from_upload_history(videos: list[dict[str, Any]], current_day: str) -
                 "observed_video_count": len(ids),
             },
         }
-        if not recovered:
-            data["days"][day]["uncertainty"] = {
-                "reason": "multiple uploads were found for this Nepal day during ledger recovery",
+        if len(ids) != 1:
+            data["days"][key]["uncertainty"] = {
+                "reason": "multiple uploads were found for this local publishing slot during ledger recovery",
                 "candidate_video_ids": ids,
             }
     for entry in data["days"].values():
@@ -178,8 +184,15 @@ def _state_from_upload_history(videos: list[dict[str, Any]], current_day: str) -
     return data
 
 
-def _uploads_on_day(videos: list[dict[str, Any]], day: str) -> list[str]:
-    """Validate full owner history and return uploads whose Nepal upload date matches day."""
+def _local_day_slot(timestamp: datetime) -> tuple[str, str]:
+    local_timestamp = timestamp.astimezone(LOCAL_TIMEZONE)
+    day = local_timestamp.date().isoformat()
+    slot = "morning" if (local_timestamp.hour, local_timestamp.minute) < (13, 30) else "evening"
+    return day, slot
+
+
+def _uploads_on_slot(videos: list[dict[str, Any]], day: str, slot: str) -> list[str]:
+    """Validate full owner history and return uploads in the requested UK-local slot."""
     matches: list[str] = []
     for video in videos:
         video_id = video.get("id")
@@ -194,7 +207,8 @@ def _uploads_on_day(videos: list[dict[str, Any]], day: str) -> list[str]:
             raise DailyLedgerError("YouTube history contains an invalid upload timestamp") from exc
         if timestamp.tzinfo is None:
             raise DailyLedgerError("YouTube history contains a timezone-free upload timestamp")
-        if DailyUploadLedger.day_key(timestamp) == day:
+        local_day, local_slot = _local_day_slot(timestamp)
+        if local_day == day and local_slot == slot:
             matches.append(video_id)
     return sorted(set(matches))
 
@@ -218,13 +232,18 @@ def run_daily() -> int:
 
     run_id = str(uuid.uuid4())
     day = DailyUploadLedger.day_key()
+    slot = os.environ.get("HERMES_DAILY_UPLOAD_SLOT", "morning")
+    if slot not in VALID_SLOTS:
+        print(f"DAILY_UPLOAD_ERROR=unsupported publishing slot: {slot}", file=sys.stderr)
+        return 2
+    slot_key = DailyUploadLedger.slot_key(day, slot)
     try:
         with LEDGER.run_lock():
             health = LEDGER.recovery_status()
             if not health["recovery_required"]:
-                current = LEDGER.entry(day)
+                current = LEDGER.entry(day, slot)
                 if current and current.get("status") == "succeeded":
-                    print(f"DAILY_UPLOAD=ALREADY_SUCCEEDED day={day} video_id={current['video_id']}")
+                    print(f"DAILY_UPLOAD=ALREADY_SUCCEEDED day={day} slot={slot} video_id={current['video_id']}")
                     return 0
             youtube = get_youtube()
             try:
@@ -257,33 +276,34 @@ def run_daily() -> int:
                     return 3
                 print(f"DAILY_LEDGER_RECOVERY=COMPLETED source={health['reason']}", flush=True)
             _reconcile(LEDGER, youtube, remote)
-            current = LEDGER.entry(day)
-            uploaded_today = _uploads_on_day(remote, day)
+            current = LEDGER.entry(day, slot)
+            uploaded_today = _uploads_on_slot(remote, day, slot)
             if uploaded_today and (not current or current.get("status") != "succeeded"):
-                current = LEDGER.record_history_observation(day, uploaded_today)
+                current = LEDGER.record_history_observation(day, uploaded_today, slot=slot)
             if current and current.get("status") == "succeeded":
-                print(f"DAILY_UPLOAD=RECONCILED_SUCCESS day={day} video_id={current['video_id']}")
+                print(f"DAILY_UPLOAD=RECONCILED_SUCCESS day={day} slot={slot} video_id={current['video_id']}")
                 return 0
             if current and current.get("status") == "uncertain":
-                print(f"DAILY_UPLOAD=BLOCKED_UNCERTAIN day={day}; manual reconciliation required", file=sys.stderr)
+                print(f"DAILY_UPLOAD=BLOCKED_UNCERTAIN day={day} slot={slot}; manual reconciliation required", file=sys.stderr)
                 return 3
             state = LEDGER.snapshot()
             old_unknown = [key for key, value in state["days"].items()
-                           if key != day and value.get("status") in {"uploading", "uncertain"}]
+                           if key != slot_key and value.get("status") in {"uploading", "uncertain"}]
             if old_unknown:
                 print("DAILY_UPLOAD=BLOCKED_UNCERTAIN prior_days=" + ",".join(old_unknown), file=sys.stderr)
                 return 3
 
             baseline_ids = sorted({str(video["id"]) for video in remote if video.get("id")})
-            current = LEDGER.reserve_run(day, run_id, baseline_ids)
+            current = LEDGER.reserve_run(day, run_id, baseline_ids, slot=slot)
             if current.get("status") == "succeeded":
-                print(f"DAILY_UPLOAD=ALREADY_SUCCEEDED day={day} video_id={current['video_id']}")
+                print(f"DAILY_UPLOAD=ALREADY_SUCCEEDED day={day} slot={slot} video_id={current['video_id']}")
                 return 0
             env = os.environ.copy()
             env["HERMES_DAILY_RUN_ID"] = run_id
             env["HERMES_DAILY_UPLOAD_DATE"] = day
+            env["HERMES_DAILY_UPLOAD_SLOT"] = slot
             command = [sys.executable, str(ROOT / "orchestrator.py"), "--run"]
-            print(f"DAILY_UPLOAD=PRODUCTION_STARTED day={day} entrypoint=orchestrator.py --run", flush=True)
+            print(f"DAILY_UPLOAD=PRODUCTION_STARTED day={day} slot={slot} entrypoint=orchestrator.py --run", flush=True)
             try:
                 result = subprocess.run(command, cwd=ROOT, env=env, text=True,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -291,25 +311,28 @@ def run_daily() -> int:
                 for line in (result.stdout or "").splitlines():
                     print(_safe_line(line), flush=True)
             except subprocess.TimeoutExpired:
-                entry = LEDGER.entry(day) or {}
+                entry = LEDGER.entry(day, slot) or {}
                 if entry.get("upload_attempt"):
-                    LEDGER.mark_uncertain(day, run_id, "production timed out after upload attempt began")
+                    LEDGER.mark_uncertain(day, run_id, "production timed out after upload attempt began",
+                                          slot=slot)
                 else:
-                    LEDGER.mark_failed_before_upload(day, run_id, "production timed out before upload began")
+                    LEDGER.mark_failed_before_upload(day, run_id, "production timed out before upload began",
+                                                     slot=slot)
                 print("DAILY_UPLOAD=FAILED; production timed out", file=sys.stderr)
                 return 1
 
-            entry = LEDGER.entry(day) or {}
+            entry = LEDGER.entry(day, slot) or {}
             if entry.get("status") == "succeeded" and entry.get("video_id"):
-                print(f"DAILY_UPLOAD=SUCCEEDED day={day} video_id={entry['video_id']}", flush=True)
+                print(f"DAILY_UPLOAD=SUCCEEDED day={day} slot={slot} video_id={entry['video_id']}", flush=True)
                 return 0
             if entry.get("upload_attempt"):
                 LEDGER.mark_uncertain(day, run_id,
-                    "production ended without a locally confirmed successful scheduler result")
+                    "production ended without a locally confirmed successful scheduler result",
+                    slot=slot)
                 print("DAILY_UPLOAD=UNCERTAIN; automatic retry blocked", file=sys.stderr)
                 return 3
             LEDGER.mark_failed_before_upload(day, run_id,
-                f"production exited {result.returncode} before upload began")
+                f"production exited {result.returncode} before upload began", slot=slot)
             print(f"DAILY_UPLOAD=FAILED_BEFORE_UPLOAD exit_code={result.returncode}", file=sys.stderr)
             return result.returncode or 1
     except (DailyLedgerError, DailyUploadBlocked, OSError) as exc:
@@ -336,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
             for issue in issues:
                 print(f"READINESS_ERROR={issue}", file=sys.stderr)
             return 2
-        print(f"READINESS=PASS project={ROOT} timezone=Asia/Kathmandu")
+        print(f"READINESS=PASS project={ROOT} timezone=Europe/London")
         print("READINESS=PASS daily ledger readable; no YouTube API or production call made")
         return 0
     return run_daily()
