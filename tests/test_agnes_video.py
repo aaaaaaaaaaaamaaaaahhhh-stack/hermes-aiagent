@@ -119,7 +119,7 @@ class AgnesProductionFallbackTests(unittest.TestCase):
             with patch.object(orchestrator, "ACTIVE_ACTIVITY",
                               SimpleNamespace(cycle_id="cycle-1")), \
                  patch.object(orchestrator, "activity"), \
-                 patch.object(orchestrator, "_run_cycle_stage", side_effect=write_prompt), \
+                 patch.object(orchestrator, "_run_cycle_stage", side_effect=write_prompt) as stage, \
                  patch.object(orchestrator.agent_runtime, "load_local_env"), \
                  patch("production.agnes_video.generate_video", side_effect=generate), \
                  patch.object(orchestrator, "probe_footage",
@@ -135,6 +135,11 @@ class AgnesProductionFallbackTests(unittest.TestCase):
             self.assertEqual(project["visual_generation"]["provider"], "Agnes AI")
             self.assertEqual(Path(project["clips"][0]["path"]).name, "agnes_source.mp4")
             self.assertEqual(project["clips"][0]["narration_text"], "A short narration.")
+            prompt_request = stage.call_args.args[1]
+            self.assertIn("premium, original stylized 3D animated-film look", prompt_request)
+            self.assertIn("exact spoken script", prompt_request)
+            self.assertIn("0–3s, 3–8s, 8–12s", prompt_request)
+            self.assertIn("garbled details", prompt_request)
 
     def test_agnes_failure_selects_storyboard_fallback(self):
         import orchestrator
