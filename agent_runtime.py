@@ -21,6 +21,7 @@ MAX_FILE_BYTES = 300_000
 PROVIDER_ATTEMPTS = 3
 EMPTY_RESPONSE_ATTEMPTS = 3
 RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
+DEFAULT_PROVIDER_READ_TIMEOUT_SECONDS = 90
 LAST_AGENT_ERROR: str | None = None
 
 
@@ -243,6 +244,17 @@ def run_agent(prompt: str) -> str | None:
     global LAST_AGENT_ERROR
     LAST_AGENT_ERROR = None
     load_local_env()
+    try:
+        response_timeout = int(os.environ.get(
+            "AGENT_PROVIDER_READ_TIMEOUT_SECONDS",
+            str(DEFAULT_PROVIDER_READ_TIMEOUT_SECONDS),
+        ))
+        if response_timeout <= 0:
+            raise ValueError
+    except ValueError:
+        LAST_AGENT_ERROR = "AGENT_PROVIDER_READ_TIMEOUT_SECONDS must be a positive integer"
+        print(f"AI_AGENT_ERROR={LAST_AGENT_ERROR}", file=sys.stderr)
+        return None
     providers = [
         {
             "name": "NVIDIA",
@@ -290,10 +302,20 @@ def run_agent(prompt: str) -> str | None:
         try:
             for attempt in range(1, PROVIDER_ATTEMPTS + 1):
                 try:
-                    response = requests.post(provider["url"], headers=headers, json=body, timeout=(20, 240))
+                    response = requests.post(
+                        provider["url"], headers=headers, json=body,
+                        timeout=(20, response_timeout),
+                    )
                     response.raise_for_status()
                     break
                 except requests.RequestException as exc:
+                    if isinstance(exc, requests.ReadTimeout):
+                        print(
+                            f"AI_AGENT_TIMEOUT=provider={provider['name']} "
+                            f"read_timeout={response_timeout}s; switching_provider_if_available=true",
+                            file=sys.stderr,
+                        )
+                        raise
                     status = getattr(getattr(exc, "response", None), "status_code", None)
                     retryable = (
                         isinstance(exc, (requests.ConnectionError, requests.Timeout))
