@@ -65,6 +65,18 @@ class AgnesVideoClientTests(unittest.TestCase):
                 agnes_video.generate_video("Prompt", "/tmp/output.mp4")
         post.assert_not_called()
 
+    def test_reads_only_agnes_key_from_existing_secret_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            secret_file = Path(temp) / ".secret"
+            secret_file.write_text(
+                'OTHER_KEY=ignored\nexport AGNES_API_KEY="agnes-test-key"\n'
+                'echo "must not run"\n',
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {}, clear=True), \
+                 patch.object(agnes_video.Path, "home", return_value=Path(temp)):
+                self.assertEqual(agnes_video._configured_api_key(None), "agnes-test-key")
+
     def test_failed_generation_does_not_download(self):
         submission = FakeResponse(payload={"id": "video-123"})
         status = FakeResponse(payload={"status": "failed"})

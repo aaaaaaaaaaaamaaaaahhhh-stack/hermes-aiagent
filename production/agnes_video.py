@@ -24,6 +24,34 @@ class AgnesGenerationError(RuntimeError):
     pass
 
 
+def _configured_api_key(api_key: str | None) -> str:
+    if api_key is not None:
+        return api_key.strip()
+    environment_key = os.environ.get("AGNES_API_KEY", "").strip()
+    if environment_key:
+        return environment_key
+
+    secret_file = Path.home() / ".secret"
+    try:
+        lines = secret_file.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return ""
+    except OSError as exc:
+        raise AgnesGenerationError("could not read the Agnes secret file") from exc
+
+    for line in lines:
+        assignment = line.strip()
+        if assignment.startswith("export "):
+            assignment = assignment[len("export "):].lstrip()
+        name, separator, value = assignment.partition("=")
+        if separator and name.strip() == "AGNES_API_KEY":
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+                value = value[1:-1]
+            return value.strip()
+    return ""
+
+
 def _validate_download_url(url: str) -> None:
     parsed = urlparse(url)
     if parsed.scheme != "https" or not parsed.hostname:
@@ -115,7 +143,7 @@ def generate_video(prompt: str, output_path: str | Path, *,
     prompt = str(prompt or "").strip()
     if not prompt:
         raise AgnesGenerationError("Agnes prompt is empty")
-    api_key = (api_key if api_key is not None else os.environ.get("AGNES_API_KEY", "")).strip()
+    api_key = _configured_api_key(api_key)
     if not api_key:
         raise AgnesGenerationError("AGNES_API_KEY is not configured")
 
