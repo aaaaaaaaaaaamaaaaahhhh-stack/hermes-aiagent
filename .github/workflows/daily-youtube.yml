@@ -159,10 +159,10 @@ jobs:
           # Sync only reviewed code files. Do not copy .env, .private, media, or runtime state.
           files=(
             agent_runtime.py
+            orchestrator.py
             daily_upload_ledger.py
             publishing_coordinator.py
             youtube_scheduler.py
-            orchestrator.py
             continuous_agent.py
             growth_workspace/scheduler.json
             research/daily_trend_manager.py

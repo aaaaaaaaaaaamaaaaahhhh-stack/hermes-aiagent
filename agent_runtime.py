@@ -1,4 +1,4 @@
-"""Small, project-owned NVIDIA Nemotron agent with local tools."""
+"""Small, project-owned Nemotron agent with Groq provider failover."""
 from __future__ import annotations
 
 import html
@@ -17,8 +17,6 @@ import requests
 
 ROOT = Path(__file__).resolve().parent
 ENV_FILE = ROOT / ".env"
-API_URL = os.environ.get("NVIDIA_API_URL", "https://integrate.api.nvidia.com/v1/chat/completions")
-MODEL = os.environ.get("NVIDIA_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b")
 MAX_FILE_BYTES = 300_000
 PROVIDER_ATTEMPTS = 3
 EMPTY_RESPONSE_ATTEMPTS = 3
@@ -241,13 +239,34 @@ def _call_tool(name: str, args: dict) -> object:
 
 
 def run_agent(prompt: str) -> str | None:
-    """Run a tool-calling session against the configured Nemotron API."""
+    """Run against Nemotron, failing over to Groq when its provider fails."""
     global LAST_AGENT_ERROR
     LAST_AGENT_ERROR = None
     load_local_env()
-    api_key = os.environ.get("NVIDIA_API_KEY", "").strip()
-    if not api_key:
-        LAST_AGENT_ERROR = "missing NVIDIA_API_KEY; add it to this project's private .env"
+    providers = [
+        {
+            "name": "NVIDIA",
+            "key": os.environ.get("NVIDIA_API_KEY", "").strip(),
+            "url": os.environ.get(
+                "NVIDIA_API_URL", "https://integrate.api.nvidia.com/v1/chat/completions"
+            ).strip(),
+            "model": os.environ.get("NVIDIA_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b").strip(),
+        },
+        {
+            "name": "Groq",
+            "key": os.environ.get("GROQ_API_KEY", "").strip(),
+            "url": os.environ.get(
+                "GROQ_API_URL", "https://api.groq.com/openai/v1/chat/completions"
+            ).strip(),
+            "model": os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b").strip(),
+        },
+    ]
+    active_provider = 0
+    if not providers[0]["key"] and providers[1]["key"]:
+        active_provider = 1
+        print("AI_AGENT_FAILOVER=Groq; reason=missing NVIDIA_API_KEY", file=sys.stderr)
+    if not providers[active_provider]["key"]:
+        LAST_AGENT_ERROR = "missing NVIDIA_API_KEY and GROQ_API_KEY; configure at least one provider"
         print(f"AI_AGENT_ERROR={LAST_AGENT_ERROR}", file=sys.stderr)
         return None
     system = (
@@ -262,15 +281,16 @@ def run_agent(prompt: str) -> str | None:
         "write_file succeeded. Return a concise completion note and the requested marker."
     )
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     empty_responses = 0
     while True:
-        body = {"model": MODEL, "messages": messages, "tools": TOOLS,
+        provider = providers[active_provider]
+        body = {"model": provider["model"], "messages": messages, "tools": TOOLS,
                 "tool_choice": "auto", "temperature": 0.2, "max_tokens": 8192}
+        headers = {"Authorization": f"Bearer {provider['key']}", "Content-Type": "application/json"}
         try:
             for attempt in range(1, PROVIDER_ATTEMPTS + 1):
                 try:
-                    response = requests.post(API_URL, headers=headers, json=body, timeout=(20, 240))
+                    response = requests.post(provider["url"], headers=headers, json=body, timeout=(20, 240))
                     response.raise_for_status()
                     break
                 except requests.RequestException as exc:
@@ -291,7 +311,17 @@ def run_agent(prompt: str) -> str | None:
             choice = response.json()["choices"][0]
             message = choice["message"]
         except (requests.RequestException, ValueError, KeyError, IndexError) as exc:
-            LAST_AGENT_ERROR = f"{type(exc).__name__}: {str(exc)[:400]}"
+            error = f"{type(exc).__name__}: {str(exc)[:400]}"
+            if active_provider == 0 and providers[1]["key"]:
+                active_provider = 1
+                empty_responses = 0
+                print(
+                    f"AI_AGENT_FAILOVER=NVIDIA->Groq; primary_error={error}", file=sys.stderr
+                )
+                continue
+            LAST_AGENT_ERROR = f"{provider['name']} provider failed: {error}"
+            if active_provider == 0:
+                LAST_AGENT_ERROR += "; GROQ_API_KEY is not configured, so no fallback was available"
             print(f"AI_AGENT_PROVIDER_ERROR={LAST_AGENT_ERROR}", file=sys.stderr)
             return None
         calls = message.get("tool_calls") or []
@@ -318,6 +348,14 @@ def run_agent(prompt: str) -> str | None:
                 "model returned no text or tool calls"
                 + (f" (finish_reason={finish_reason})" if finish_reason else "")
             )
+            if active_provider == 0 and providers[1]["key"]:
+                active_provider = 1
+                empty_responses = 0
+                print("AI_AGENT_FAILOVER=NVIDIA->Groq; primary returned empty responses", file=sys.stderr)
+                continue
+            LAST_AGENT_ERROR = f"{provider['name']} {LAST_AGENT_ERROR}"
+            if active_provider == 0:
+                LAST_AGENT_ERROR += "; GROQ_API_KEY is not configured, so no fallback was available"
             print(f"AI_AGENT_ERROR={LAST_AGENT_ERROR}", file=sys.stderr)
             return None
         messages.append(message)

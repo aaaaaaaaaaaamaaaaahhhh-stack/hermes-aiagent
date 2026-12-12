@@ -39,8 +39,9 @@ def _load_environment() -> None:
 def _ready() -> list[str]:
     issues: list[str] = []
     _load_environment()
-    if not os.environ.get("NVIDIA_API_KEY", "").strip():
-        issues.append("NVIDIA_API_KEY is not configured")
+    if not (os.environ.get("NVIDIA_API_KEY", "").strip()
+            or os.environ.get("GROQ_API_KEY", "").strip()):
+        issues.append("Neither NVIDIA_API_KEY nor GROQ_API_KEY is configured")
     if not TOKEN.is_file():
         issues.append("YouTube OAuth token file is missing")
     else:
@@ -214,7 +215,7 @@ def _uploads_on_slot(videos: list[dict[str, Any]], day: str, slot: str) -> list[
 
 
 def _safe_line(line: str) -> str:
-    for key in ("NVIDIA_API_KEY", "PEXELS_API_KEY", "APIFY_API_TOKEN"):
+    for key in ("NVIDIA_API_KEY", "GROQ_API_KEY", "PEXELS_API_KEY", "APIFY_API_TOKEN"):
         value = os.environ.get(key, "")
         if value:
             line = line.replace(value, "[REDACTED]")

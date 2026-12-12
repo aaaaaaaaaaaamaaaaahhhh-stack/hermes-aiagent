@@ -192,7 +192,7 @@ def check_system():
     return True
 
 def run_hermes(prompt):
-    """Run a bounded project-owned tool-calling session against NVIDIA Nemotron."""
+    """Run a project-owned tool-calling session with configured provider failover."""
     global LAST_HERMES_FAILURE_KIND
     LAST_HERMES_FAILURE_KIND = None
     log("Calling the lightweight NVIDIA production agent.")
@@ -1410,23 +1410,6 @@ def autonomous_cycle():
     finally:
         ACTIVE_ACTIVITY = previous
 
-def bounded_provider_call(operation, *, max_attempts=3, base_delay_s=2.0,
-                          max_delay_s=8.0, sleeper=time.sleep):
-    """Retry only classified provider failures, with a finite exponential backoff."""
-    for attempt in range(1, max_attempts + 1):
-        result = operation()
-        if result is not None:
-            return result
-        if LAST_HERMES_FAILURE_KIND != "provider" or attempt == max_attempts:
-            return None
-        delay = min(max_delay_s, base_delay_s * (2 ** (attempt - 1)))
-        activity("model", "resume_retry_wait", "INFO", {
-            "attempt": attempt, "max_attempts": max_attempts, "delay_seconds": delay,
-        }, error="retrying classified provider failure")
-        sleeper(delay)
-    return None
-
-
 def _resume_model_stage(stage, manifest_path, context, recovery):
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     candidate = None
@@ -1449,10 +1432,12 @@ def _resume_model_stage(stage, manifest_path, context, recovery):
     previous = ACTIVE_ACTIVITY
     ACTIVE_ACTIVITY = context
     try:
-        remaining = recovery.remaining_attempts(f"provider_{stage}", 3)
-        response = bounded_provider_call(
-            lambda: (recovery.consume_attempt(f"provider_{stage}", 3), run_hermes(task))[1],
-            max_attempts=remaining, base_delay_s=2, max_delay_s=8)
+        recovery_stage = f"provider_{stage}"
+        if recovery.remaining_attempts(recovery_stage, 3) <= 0:
+            response = None
+        else:
+            recovery.consume_attempt(recovery_stage, 3)
+            response = run_hermes(task)
         return (response, candidate) if stage == "script" else (response, None)
     finally:
         ACTIVE_ACTIVITY = previous
