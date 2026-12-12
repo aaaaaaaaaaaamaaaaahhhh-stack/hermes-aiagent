@@ -166,6 +166,7 @@ jobs:
             continuous_agent.py
             growth_workspace/scheduler.json
             research/daily_trend_manager.py
+            production/agnes_video.py
             scripts/daily_youtube.py
           )
           dirty_files="$(gh codespace ssh --codespace "$CODESPACE_NAME" -- \
