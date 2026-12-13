@@ -40,9 +40,9 @@ LOG_DIR.mkdir(parents=True, exist_ok=True)
 MEMORY_DIR.mkdir(parents=True, exist_ok=True)
 ACTIVE_ACTIVITY = None
 LAST_HERMES_FAILURE_KIND = None
-MAX_VIDEO_DURATION_SECONDS = 15.0
-MAX_NARRATION_WORDS = 30
-MAX_NARRATION_DURATION_SECONDS = 15.0
+MAX_VIDEO_DURATION_SECONDS = 12.0
+MAX_NARRATION_WORDS = 22
+MAX_NARRATION_DURATION_SECONDS = 12.0
 
 
 def activity(stage, action, status, details=None, *, source="orchestrator", duration_s=None, error=None):
@@ -664,9 +664,9 @@ def _validate_rendered_duration(path, *, max_duration_s=MAX_VIDEO_DURATION_SECON
     duration_s, _, _, _ = probe_footage(path)
     if duration_s <= 0:
         raise ValueError("could not determine rendered video duration")
-    if duration_s > max_duration_s:
+    if duration_s >= max_duration_s:
         raise ValueError(
-            f"rendered video is {duration_s:.3f}s; maximum is {max_duration_s:.1f}s"
+            f"rendered video is {duration_s:.3f}s; it must be under {max_duration_s:.1f}s"
         )
     return duration_s
 
@@ -707,7 +707,7 @@ Read the factual research at {research_path} and strategy at {strategy_path}. Re
 spoken script at exactly {script_path} to contain no more than {MAX_NARRATION_WORDS} spoken
 words. Keep the selected hook as the exact opening line, preserve the one central factual point
 and its essential caveat, and deliver a clear payoff. Remove secondary examples and all padding.
-Use 25–30 words when the idea allows. Output only the narration in the file; do not modify any
+Use 16–22 words when the idea allows. Output only the narration in the file; do not modify any
 other artifact. The selected hook must be the exact opening line: {selected_hook}
 The current script has {word_count} spoken words.
 """
@@ -720,39 +720,136 @@ The current script has {word_count} spoken words.
     return False
 
 
+def _generate_cycle_narration(script_path, narration_path, strategy_path):
+    """Generate canonical narration and shorten/retry it until it is under 12 seconds."""
+    timings_path = Path(str(narration_path) + ".timings.json")
+    source_path = Path(str(narration_path) + ".source.json")
+    try:
+        strategy = json.loads(Path(strategy_path).read_text(encoding="utf-8"))
+        selected_hook = str(strategy.get("selected_hook") or "").strip()
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        selected_hook = ""
+
+    for attempt in range(3):
+        activity("production", "narration_generation", "STARTED", {
+            "script": str(script_path), "attempt": attempt + 1, "max_attempts": 3,
+        })
+        command = [str(HERMES_PYTHON), str(BASE_DIR / "production" / "edge_tts_narration.py"),
+                   str(script_path), str(narration_path)]
+        try:
+            result = subprocess.run(command, cwd=BASE_DIR, capture_output=True, text=True,
+                                    check=False, timeout=300)
+        except (OSError, subprocess.SubprocessError) as exc:
+            activity("production", "narration_generation", "FAILED", {
+                "attempt": attempt + 1,
+            }, error=exc)
+            return None
+        if result.stdout:
+            log(result.stdout.strip()[-1200:])
+        if result.returncode != 0:
+            if result.stderr:
+                log(result.stderr.strip()[-1200:])
+            activity("production", "narration_generation", "FAILED", {
+                "exit_code": result.returncode, "attempt": attempt + 1,
+            }, error="canonical Edge TTS narration generation failed")
+            return None
+        if not narration_path.is_file() or not timings_path.is_file() or not source_path.is_file():
+            activity("production", "narration_generation", "FAILED", {
+                "attempt": attempt + 1,
+            }, error="canonical narration metadata is incomplete")
+            return None
+        try:
+            timing = json.loads(timings_path.read_text(encoding="utf-8"))
+            duration = float(timing.get("audio_duration_s") or 0)
+            if not 0 < duration < MAX_NARRATION_DURATION_SECONDS:
+                raise ValueError(
+                    f"narration is {duration:.3f}s; it must be under "
+                    f"{MAX_NARRATION_DURATION_SECONDS:.1f}s"
+                )
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            duration = None
+            last_error = exc
+        else:
+            activity("production", "narration_duration_guard", "SUCCESS", {
+                "duration_s": duration,
+                "maximum_duration_s_exclusive": MAX_NARRATION_DURATION_SECONDS,
+            })
+            activity("production", "narration_generation", "SUCCESS", {
+                "narration": str(narration_path), "timings": str(timings_path),
+                "source": str(source_path), "attempt": attempt + 1,
+            })
+            return duration
+
+        activity("production", "narration_duration_guard", "WARNING", {
+            "maximum_duration_s_exclusive": MAX_NARRATION_DURATION_SECONDS,
+            "attempt": attempt + 1,
+        }, error=last_error)
+        if attempt == 2:
+            activity("production", "narration_generation", "FAILED", {
+                "attempt": attempt + 1,
+            }, error="narration remained 12 seconds or longer after two script corrections")
+            log(f"STAGE_FAILED=narration; could not get narration under {MAX_NARRATION_DURATION_SECONDS:.1f}s")
+            return None
+
+        target_words = 18 - attempt * 3
+        correction_prompt = f"""
+NARRATION DURATION CORRECTION — attempt {attempt + 1} of 2
+Read the research at {Path(strategy_path).parent / 'topic_research.json'} and strategy at
+{strategy_path}. Rewrite the spoken narration at exactly {script_path} to no more than
+{target_words} words. The prior canonical Edge TTS narration measured {duration:.3f} seconds;
+the new narration must be comfortably under 12 seconds. Keep this exact selected hook as the
+opening words: {selected_hook}
+Keep one key factual point, its essential caveat, and a clear payoff. Remove everything else.
+Output only spoken narration in the script file; do not modify any other cycle files.
+"""
+        if _run_cycle_stage(f"narration_duration_correction_{attempt + 1}", correction_prompt,
+                            [script_path]) is None:
+            activity("production", "narration_generation", "FAILED", {
+                "attempt": attempt + 1,
+            }, error="script correction for narration duration failed")
+            return None
+        corrected_script = script_path.read_text(encoding="utf-8").strip()
+        if _spoken_word_count(corrected_script) > target_words:
+            activity("production", "narration_generation", "FAILED", {
+                "spoken_words": _spoken_word_count(corrected_script),
+                "maximum_spoken_words": target_words,
+            }, error="corrected narration exceeded its word limit")
+            return None
+    return None
+
+
 def _try_agnes_visual(common, *, selected_topic, research_path, strategy_path,
-                      script_path, manifest_path, output_path):
+                      script_path, narration_timings_path, narration_duration_s,
+                      manifest_path, output_path):
     prompt_path = manifest_path.parent / "agnes_video_prompt.txt"
     prompt_request = common + f"""
-STAGE 4A — AGNES AI ANIMATED-SHORT PROMPT
-Read {research_path}, {strategy_path}, and {script_path} in full. Build the video prompt from
-the exact spoken script, not just the topic or a generic visual idea. Preserve its meaning and
-emotional arc; make each visual beat directly illustrate the words being spoken. The selected
-topic is {selected_topic}.
+STAGE 4A — AGNES AI VISUAL PROMPT
+Read {research_path}, {strategy_path}, and the exact spoken narration in {script_path}. Also read
+the canonical Edge TTS word timings in {narration_timings_path}; narration duration is
+{narration_duration_s:.3f} seconds. Build every visual from the spoken words and their actual
+timings, not from a generic topic summary. Keep the selected topic {selected_topic} and the
+narration's meaning, factual boundaries, emotional arc, and payoff intact.
 
-Write one polished, production-ready text-to-video prompt for Agnes AI's 12-second, 720p,
-vertical 9:16 generation. Use a premium, original stylized 3D animated-film look: expressive
-appealing adult characters, detailed tactile environments, cinematic composition, rich intentional
-color, soft dimensional lighting, natural character acting, smooth physically coherent movement,
-and a consistent visual design. Do not imitate any named studio, artist, film, or copyrighted
-character.
+Write a detailed production-ready prompt for Agnes AI to generate one cohesive 12-second, 720p,
+vertical 9:16 animated visual story. Use an original premium stylized 3D film aesthetic, expressive
+believable characters, specific wardrobe and props, a tactile setting, intentional color palette,
+soft dimensional lighting, readable staging, natural acting, and smooth physically coherent motion.
+Keep character design, location, lighting, and art direction consistent throughout.
 
-Describe one cohesive mini-story with a strong image/action in the opening second, clear
-script-matched action through the middle, and a satisfying visual payoff in the final seconds.
-Use three concise time-coded visual beats (0–3s, 3–8s, 8–12s) that follow the narration in order;
-keep characters, wardrobe, location, props, lighting, and animation style consistent across beats.
-Translate abstract ideas into simple, immediately readable visual metaphors only when they remain
-faithful to the script. Specify framing and a few motivated camera moves; avoid frantic cuts,
-unmotivated scene changes, visual clutter, frozen poses, flicker, morphing faces/limbs, extra
-fingers, garbled details, or actions that contradict the narration. Compose important action in
-the central safe area for a vertical phone screen.
+Describe four time-coded shots (0–2s, 2–5s, 5–8s, 8–12s). For each shot, name the exact short
+spoken phrase it illustrates, the visible character action/reaction, key prop or visual detail,
+framing, and one motivated camera movement. Match each beat to the timing file and preserve spoken
+order. Open with a clear action in the first second; end on a visual payoff that lands with the
+narration. Turn abstract ideas into simple visual metaphors only when faithful to the script.
+Compose faces and important action in the central vertical safe area. Avoid jumpy scene changes,
+unmotivated cuts, frozen poses, flicker, changing faces/clothes, malformed anatomy, extra fingers,
+clutter, unreadable detail, or imagery that adds unsupported claims.
 
-Do not generate or request speech, narration, music, sound effects, captions, readable text,
-letters, logos, or watermarks; the existing production pipeline supplies the canonical voice,
-captions, and audio. Do not add facts, symbols, characters, or plot points absent from or
-irrelevant to the script. Return only the final Agnes prompt, with no preamble or explanation.
-Save it as plain text at exactly {prompt_path}, no more than 220 words. Do not edit the project
-manifest or generate video in this stage. End with AGNES_PROMPT_FILE={prompt_path}.
+Generate visuals only. Do not include speech, narration, music, sound effects, captions, readable
+text, letters, logos, or watermarks; the canonical renderer will add synchronized subtitles from
+the exact narration and timings. Return only the finished Agnes prompt. Save plain text at exactly
+{prompt_path}, no more than 300 words. Do not edit the manifest or generate the video in this
+prompt stage. End with AGNES_PROMPT_FILE={prompt_path}.
 """
     if _run_cycle_stage("agnes_video_prompt", prompt_request, [prompt_path]) is None:
         activity("production", "agnes_video_generation", "WARNING", {
@@ -784,10 +881,10 @@ manifest or generate video in this stage. End with AGNES_PROMPT_FILE={prompt_pat
 
         generate_video(prompt, generated_video_path)
         duration, width, height, orientation = probe_footage(generated_video_path)
-        if (duration < 10 or duration > 13 or width < 720 or height < 1280
-                or orientation != "vertical"):
+        if (duration + 0.05 < narration_duration_s or duration > 13
+                or width < 720 or height < 1280 or orientation != "vertical"):
             raise AgnesGenerationError(
-                "Agnes video failed duration or portrait-resolution validation"
+                "Agnes video is shorter than the narration or failed portrait-resolution validation"
             )
         project = json.loads(manifest_path.read_text(encoding="utf-8"))
         project = _restore_canonical_manifest_fields(
@@ -1062,7 +1159,7 @@ CURRENT-CYCLE CONTEXT:
 GLOBAL EDITORIAL RULES:
 - Channel niche: everyday social psychology, human behaviour, relationships, social dynamics, communication, and practical social skills.
 - Audience: English-speaking young people ages 12–30. Use recognizable everyday situations and plain, engaging English.
-- The narration and finished video must never exceed 15 seconds. Target 12–15 seconds including narration pauses.
+- The narration and finished video must be under 12 seconds. Target 9–11 seconds including narration pauses.
 - Do not switch topic or broaden into unrelated general knowledge.
 - Never invent research findings, statistics, sources, experts, trends, or causal claims.
 - Keep each Short focused on one useful point, with no intro, padding, or extended transitions.
@@ -1103,7 +1200,7 @@ For each hook candidate include format, exact_line, visual_opening, clarity, cur
 emotional_relevance, credibility, and immediate_comprehension. Select one strongest truthful
 hook and record selected_hook, selected_hook_format, and selection_reason. Include no fake
 urgency, unsupported authority, or sensational claims. Keep the promise narrow enough to fulfil
-in a 12–15 second narration of 25–30 spoken words; the finished video must not exceed 15 seconds.
+in a 9–11 second narration of 16–22 spoken words; the finished video must be under 12 seconds.
 Do not write the full script or choose titles yet.
 End your response with STRATEGY_FILE={strategy_path}.
 """
@@ -1119,8 +1216,8 @@ Use the selected hook verbatim as the first spoken line. Explain one idea clearl
 two familiar examples, preserve factual caveats, and deliver the promised payoff. Write natural
 spoken English, not an essay. Use purposeful commas and sentence breaks for natural breath
 pauses; avoid decorative ellipses and punctuation that could confuse narration alignment. Target
-25–30 spoken words and 12–15 seconds including pauses. The finished video must not exceed
-15 seconds. Use one concise example; do not pad or rush.
+16–22 spoken words and 9–11 seconds including pauses. The narration and finished video must be
+under 12 seconds. Use one concise example; do not pad or rush.
 Update the existing canonical manifest at exactly {manifest_path}. Preserve cycle_id,
 selected_topic, output, and all existing required keys. Add topic_evaluation copied from the
 selector result, viewer_relevance, script_path, hook, and retention (selected hook, candidates,
@@ -1159,9 +1256,22 @@ End with SCRIPT_FILE={script_path} and PROJECT_MANIFEST={manifest_path}.
         log(f"STAGE_FAILED=scriptwriting; invalid canonical manifest: {exc}")
         return False
 
+    # Synthesize narration first so Agnes can build its visuals from exact
+    # spoken words and word-boundary timings.
+    narration_duration_s = _generate_cycle_narration(
+        script_path, narration_path, strategy_path,
+    )
+    if narration_duration_s is None:
+        return False
+    project = json.loads(manifest_path.read_text(encoding="utf-8"))
+    project["narration"] = str(narration_path)
+    atomic_json(manifest_path, project)
+
     agnes_visual_ready = _try_agnes_visual(
         common, selected_topic=selected_topic, research_path=research_path,
         strategy_path=strategy_path, script_path=script_path,
+        narration_timings_path=Path(str(narration_path) + ".timings.json"),
+        narration_duration_s=narration_duration_s,
         manifest_path=manifest_path, output_path=output_path,
     )
 
@@ -1205,8 +1315,8 @@ string keys mood and atmosphere plus numeric energy, intensity, and tension valu
 Do not write music_intent as prose or a list. Describe the video's overall mood, music mood,
 energy (0–1), emotional intensity (0–1), tension (0–1), and desired atmosphere in those fields.
 Python selects the local music path automatically; do not set music to a filesystem path.
-Add a context-aware audio_plan.sfx_events list, normally 1–3 purposeful events for a 12–15 second
-Short when appropriate local effects exist. Keep the total storyboard within 15 seconds and do not
+Add a context-aware audio_plan.sfx_events list, normally 1–3 purposeful events for a 9–11 second
+Short when appropriate local effects exist. Keep the total storyboard under 12 seconds and do not
 add holds or transition tails beyond the narration. Each event should include event_id, category, anchor_text
 (an exact short phrase from the script), purpose, volume (0–1), and optional duration_s/fade_in_s/
 fade_out_s. Choose transitions, reveals, impacts, ambience, or suspense only where the visual and
@@ -1221,82 +1331,36 @@ list the directory first, then read specific files. Do not edit or rebuild foota
     if not agnes_visual_ready and _run_cycle_stage(
             "visual_storyboard", storyboard_prompt, [manifest_path]) is None:
         return False
-    try:
-        project = json.loads(manifest_path.read_text(encoding="utf-8"))
-        project = _restore_canonical_manifest_fields(
-            project, cycle_id=ACTIVE_ACTIVITY.cycle_id, selected_topic=selected_topic,
-            script_path=script_path, narration_path=narration_path, output_path=output_path,
-        )
-        atomic_json(manifest_path, project)
-        clips = project.get("clips")
-        if not isinstance(clips, list) or not clips:
-            raise ValueError("storyboard contains no video clips")
-        raw_clip_paths = [Path(str(clip.get("path", "")))
-                          for clip in clips if isinstance(clip, dict) and clip.get("path")]
-        if len(raw_clip_paths) != len(clips) or any(not item.is_absolute() for item in raw_clip_paths):
-            raise ValueError("every storyboard clip must have an absolute file path")
-        replacements = _repair_unavailable_footage(project, manifest_path)
-        if replacements:
-            activity("production", "missing_footage_recovered", "WARNING",
-                     {"replacements": replacements},
-                     error="storyboard referenced missing files; substituted verified local portrait footage")
-            log(f"FOOTAGE_RECOVERY=REPLACED_MISSING_PATHS count={len(replacements)}")
-            raw_clip_paths = [Path(str(clip["path"])) for clip in clips]
-        clip_paths = [item.resolve(strict=True) for item in raw_clip_paths]
-        if any(not item.is_file() for item in clip_paths):
-            raise ValueError("every selected storyboard clip must resolve to a regular file")
-        # Validate the footage actually selected in the canonical manifest. Do not
-        # reject a complete storyboard merely because a newly downloaded candidate
-        # was not selected: downloads can be exploratory, while clips[] is the
-        # renderer's authoritative selection. Every selected clip must still exist.
-    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        activity("production", "visual_audio_handoff", "FAILED", error=exc)
-        log(f"STAGE_FAILED=visual_storyboard; invalid footage handoff: {exc}")
-        return False
-
-    # 6. Generate narration with the one canonical voice and generator.
-    activity("production", "narration_generation", "STARTED", {"script": str(script_path)})
-    narration_command = [str(HERMES_PYTHON), str(BASE_DIR / "production" / "edge_tts_narration.py"),
-                         str(script_path), str(narration_path)]
-    narration_result = subprocess.run(narration_command, cwd=BASE_DIR, capture_output=True,
-                                      text=True, check=False, timeout=300)
-    if narration_result.stdout:
-        log(narration_result.stdout.strip()[-1200:])
-    if narration_result.returncode != 0:
-        if narration_result.stderr:
-            log(narration_result.stderr.strip()[-1200:])
-        activity("production", "narration_generation", "FAILED", {"exit_code": narration_result.returncode},
-                 error="canonical Edge TTS narration generation failed")
-        return False
-    timings_path = Path(str(narration_path) + ".timings.json")
-    source_path = Path(str(narration_path) + ".source.json")
-    if not narration_path.is_file() or not timings_path.is_file() or not source_path.is_file():
-        activity("production", "narration_generation", "FAILED", error="generator metadata is incomplete")
-        return False
-    try:
-        narration_timing = json.loads(timings_path.read_text(encoding="utf-8"))
-        narration_duration = float(narration_timing.get("audio_duration_s") or 0)
-        if not 0 < narration_duration <= MAX_NARRATION_DURATION_SECONDS:
-            raise ValueError(
-                f"narration is {narration_duration:.3f}s; maximum is "
-                f"{MAX_NARRATION_DURATION_SECONDS:.1f}s"
+    if not agnes_visual_ready:
+        try:
+            project = json.loads(manifest_path.read_text(encoding="utf-8"))
+            project = _restore_canonical_manifest_fields(
+                project, cycle_id=ACTIVE_ACTIVITY.cycle_id, selected_topic=selected_topic,
+                script_path=script_path, narration_path=narration_path, output_path=output_path,
             )
-    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        activity("production", "narration_duration_guard", "FAILED", {
-            "maximum_duration_s": MAX_NARRATION_DURATION_SECONDS,
-        }, error=exc)
-        log(f"STAGE_FAILED=narration; narration must be at most {MAX_NARRATION_DURATION_SECONDS:.1f}s: {exc}")
-        return False
-    activity("production", "narration_duration_guard", "SUCCESS", {
-        "duration_s": narration_duration,
-        "maximum_duration_s": MAX_NARRATION_DURATION_SECONDS,
-    })
-    project = json.loads(manifest_path.read_text(encoding="utf-8"))
-    project["narration"] = str(narration_path)
-    atomic_json(manifest_path, project)
-    activity("production", "narration_generation", "SUCCESS", {
-        "narration": str(narration_path), "timings": str(timings_path), "source": str(source_path),
-    })
+            atomic_json(manifest_path, project)
+            clips = project.get("clips")
+            if not isinstance(clips, list) or not clips:
+                raise ValueError("storyboard contains no video clips")
+            raw_clip_paths = [Path(str(clip.get("path", "")))
+                              for clip in clips if isinstance(clip, dict) and clip.get("path")]
+            if len(raw_clip_paths) != len(clips) or any(not item.is_absolute() for item in raw_clip_paths):
+                raise ValueError("every storyboard clip must have an absolute file path")
+            replacements = _repair_unavailable_footage(project, manifest_path)
+            if replacements:
+                activity("production", "missing_footage_recovered", "WARNING",
+                         {"replacements": replacements},
+                         error="storyboard referenced missing files; substituted verified local portrait footage")
+                log(f"FOOTAGE_RECOVERY=REPLACED_MISSING_PATHS count={len(replacements)}")
+                raw_clip_paths = [Path(str(clip["path"])) for clip in clips]
+            clip_paths = [item.resolve(strict=True) for item in raw_clip_paths]
+            if any(not item.is_file() for item in clip_paths):
+                raise ValueError("every selected storyboard clip must resolve to a regular file")
+            # Validate selected storyboard sources; unselected search results need not exist.
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            activity("production", "visual_audio_handoff", "FAILED", error=exc)
+            log(f"STAGE_FAILED=visual_storyboard; invalid footage handoff: {exc}")
+            return False
 
     # 7. Render exactly once through the canonical editor; no AI QC or audio checks.
     activity("production", "render", "STARTED", {"manifest": str(manifest_path)})
@@ -1320,7 +1384,7 @@ list the directory first, then read specific files. Do not edit or rebuild foota
             "maximum_duration_s": MAX_VIDEO_DURATION_SECONDS,
         }, error=exc)
         log(
-            "STAGE_FAILED=render; rendered video exceeded the 15-second limit "
+            f"STAGE_FAILED=render; rendered video must be under {MAX_VIDEO_DURATION_SECONDS:.1f} seconds "
             f"or could not be measured: {exc}"
         )
         return False
