@@ -41,10 +41,17 @@ def assign_exact_narration_passages(
     if clip_count > total_words:
         raise ValueError("there are more clips than script words")
 
+    if all(clip.get("narration_passage_locked") is True for clip in clips):
+        locked = [dict(clip) for clip in clips]
+        assigned = [token for clip in locked for token in words(str(clip.get("narration_text", "")))]
+        if assigned != words(script):
+            raise ValueError("locked clip narration passages do not cover the script in order")
+        return locked
+
     weights = []
     for clip in clips:
         try:
-            weight = float(clip.get("duration", 1.0))
+            weight = float(clip.get("narration_weight_s", clip.get("duration", 1.0)))
         except (TypeError, ValueError):
             weight = 1.0
         weights.append(max(weight, 0.1))
@@ -237,6 +244,13 @@ def expand_clip_beats(script: str, clips: list[dict], boundaries: list[dict],
         midpoint = (word_start + word_stop) // 2
         source_index = next((i for i, (lo, hi) in enumerate(clip_ranges)
                              if lo <= midpoint < hi), len(clips) - 1)
+        # The short Agnes source covers the first 12 seconds; a final Pexels
+        # passage must appear once its exact narration words enter a beat,
+        # even when that beat straddles the visual handoff.
+        tail_index = next((i for i, clip in enumerate(clips)
+                           if clip.get("visual_role") == "pexels_narration_tail"), None)
+        if tail_index is not None and word_stop > clip_ranges[tail_index][0]:
+            source_index = tail_index
         beat = dict(clips[source_index])
         # A narration beat can be slightly longer than the short source clip
         # selected for its parent passage. Prefer another already-selected

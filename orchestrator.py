@@ -909,6 +909,7 @@ prompt stage. End with AGNES_PROMPT_FILE={prompt_path}.
         return False
 
     generated_video_path = manifest_path.parent / "agnes_source.mp4"
+    pexels_tail_attempted = False
     activity("production", "agnes_video_generation", "STARTED", {
         "provider": "Agnes AI", "model": "agnes-video-2.5-flash",
         "duration_s": 12, "aspect_ratio": "9:16", "visual_style": "original stylized 3D animation",
@@ -940,32 +941,12 @@ for the tool result and report its video_path. End with AGNES_VIDEO_FILE={genera
             raise AgnesGenerationError(
                 "Agnes video duration or portrait-resolution validation failed"
             )
-        if duration + 0.05 < narration_duration_s:
-            padded_video_path = manifest_path.parent / "agnes_source_padded.mp4"
-            padding_s = narration_duration_s - duration
-            pad_result = subprocess.run([
-                "ffmpeg", "-y", "-i", str(generated_video_path),
-                "-vf", f"tpad=stop_mode=clone:stop_duration={padding_s:.3f}",
-                "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-                "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(padded_video_path),
-            ], cwd=BASE_DIR, capture_output=True, text=True, check=False, timeout=180)
-            if pad_result.returncode != 0 or not padded_video_path.is_file():
-                raise AgnesGenerationError(
-                    "could not extend the final Agnes frame to cover narration: "
-                    + (pad_result.stderr.strip()[-500:] or "ffmpeg did not create output")
-                )
-            generated_video_path = padded_video_path
-            duration, width, height, orientation = probe_footage(generated_video_path)
-            log(f"AGNES_VIDEO_PADDED_TO_NARRATION=true; duration_s={duration:.3f}")
-        project = json.loads(manifest_path.read_text(encoding="utf-8"))
-        project = _restore_canonical_manifest_fields(
-            project, cycle_id=ACTIVE_ACTIVITY.cycle_id, selected_topic=selected_topic,
-            script_path=script_path, narration_path=manifest_path.parent / "narration.mp3",
-            output_path=output_path,
-        )
-        project["clips"] = [{
+        agnes_segment_duration = min(duration, 12.0)
+        clips = [{
             "path": str(generated_video_path.resolve()),
-            "duration": duration,
+            "duration": agnes_segment_duration,
+            "narration_weight_s": agnes_segment_duration,
+            "narration_passage_locked": True,
             "scene": "Agnes-generated visual story",
             "narration_text": script_path.read_text(encoding="utf-8").strip(),
             "visual_role": "generated_short_story",
@@ -979,16 +960,101 @@ for the tool result and report its video_path. End with AGNES_VIDEO_FILE={genera
             "caption_style": "normal",
             "emphasis": False,
         }]
+        tail_duration = narration_duration_s - agnes_segment_duration
+        if tail_duration > 0.001:
+            pexels_tail_attempted = True
+            activity("production", "agnes_pexels_tail", "STARTED", {
+                "agnes_duration_s": round(duration, 3),
+                "remaining_narration_s": round(tail_duration, 3),
+            })
+            script = script_path.read_text(encoding="utf-8").strip()
+            token_matches = list(re.finditer(r"[\w]+(?:['’][\w]+)*", script, flags=re.UNICODE))
+            timing_data = json.loads(Path(narration_timings_path).read_text(encoding="utf-8"))
+            timed_tokens = []
+            for boundary in timing_data.get("word_boundaries", []):
+                boundary_tokens = re.findall(r"[\w]+(?:['’][\w]+)*", str(boundary.get("text", "")), flags=re.UNICODE)
+                timed_tokens.extend((token, float(boundary.get("start_s", 0)),
+                                     float(boundary.get("end_s", 0)))
+                                    for token in boundary_tokens)
+            if len(timed_tokens) != len(token_matches):
+                raise AgnesGenerationError("cannot align the Pexels tail to canonical narration timings")
+            if [item[0].casefold() for item in timed_tokens] != [item.group(0).casefold() for item in token_matches]:
+                raise AgnesGenerationError("Pexels tail timing tokens do not match the canonical script")
+            tail_start_index = next(
+                (index for index, (_, _, end_s) in enumerate(timed_tokens)
+                 if end_s > agnes_segment_duration),
+                len(token_matches) - 1,
+            )
+            tail_phrase = script[token_matches[tail_start_index].start():].strip()
+            query = f"{selected_topic} {tail_phrase}".split()
+            query = " ".join(query[:14])
+            tail_result = subprocess.run([
+                str(HERMES_PYTHON), str(BASE_DIR / "production" / "pexels_downloader.py"), query,
+            ], cwd=BASE_DIR, capture_output=True, text=True, check=False, timeout=240)
+            tail_output = (tail_result.stdout or "")
+            if tail_output:
+                log("AGNES_PEXELS_TAIL_LOG=" + tail_output.strip()[-1600:])
+            match = re.search(r"^PEXELS_DOWNLOADED_CLIP=(.+)$", tail_output, flags=re.MULTILINE)
+            if tail_result.returncode != 0 or not match:
+                raise AgnesGenerationError(
+                    "could not obtain Pexels footage for the narration after Agnes: "
+                    + ((tail_result.stderr or tail_output).strip()[-500:] or "downloader returned no clip")
+                )
+            pexels_path = Path(match.group(1).strip()).resolve(strict=True)
+            pexels_duration, pexels_width, pexels_height, pexels_orientation = probe_footage(pexels_path)
+            if (not pexels_path.is_file() or pexels_duration < 2
+                    or pexels_width < 720 or pexels_height < 1280
+                    or pexels_orientation != "vertical"):
+                raise AgnesGenerationError("Pexels tail clip failed portrait video validation")
+            clips[0]["narration_text"] = script[:token_matches[tail_start_index].start()].strip()
+            clips.append({
+                "path": str(pexels_path),
+                "duration": pexels_duration,
+                "narration_weight_s": tail_duration,
+                "narration_passage_locked": True,
+                "scene": "Pexels footage after Agnes animation",
+                "narration_text": tail_phrase,
+                "visual_role": "pexels_narration_tail",
+                "shot_type": "medium_shot",
+                "motion": "natural_motion",
+                "reframe": "center",
+                "zoom": 1.0,
+                "transition": "cut",
+                "caption": "",
+                "caption_y_fraction": 0.64,
+                "caption_style": "normal",
+                "emphasis": False,
+            })
+            activity("production", "agnes_pexels_tail", "SUCCESS", {
+                "path": str(pexels_path),
+                "remaining_narration_s": round(tail_duration, 3),
+                "tail_phrase": tail_phrase,
+            })
+            log(f"AGNES_PEXELS_TAIL=SUCCESS; after_s={agnes_segment_duration:.3f}; remaining_s={tail_duration:.3f}")
+        project = json.loads(manifest_path.read_text(encoding="utf-8"))
+        project = _restore_canonical_manifest_fields(
+            project, cycle_id=ACTIVE_ACTIVITY.cycle_id, selected_topic=selected_topic,
+            script_path=script_path, narration_path=manifest_path.parent / "narration.mp3",
+            output_path=output_path,
+        )
+        project["clips"] = clips
         project["visual_generation"] = {
             "provider": "Agnes AI",
             "model": "agnes-video-2.5-flash",
             "prompt_file": str(prompt_path),
             "source_video": str(generated_video_path.resolve()),
             "source_duration_s": duration,
+            "agnes_segment_duration_s": agnes_segment_duration,
+            "tail_provider": "Pexels" if len(clips) > 1 else None,
+            "tail_video": clips[1]["path"] if len(clips) > 1 else None,
         }
         atomic_json(manifest_path, project)
-    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
         generated_video_path.unlink(missing_ok=True)
+        if pexels_tail_attempted:
+            activity("production", "agnes_pexels_tail", "WARNING", {
+                "fallback": "visual_storyboard",
+            }, error=f"{type(exc).__name__}: {exc}")
         activity("production", "agnes_video_generation", "WARNING", {
             "fallback": "visual_storyboard",
         }, error=f"{type(exc).__name__}: {exc}")
@@ -996,6 +1062,10 @@ for the tool result and report its video_path. End with AGNES_VIDEO_FILE={genera
         return False
     except (RuntimeError, ImportError) as exc:
         generated_video_path.unlink(missing_ok=True)
+        if pexels_tail_attempted:
+            activity("production", "agnes_pexels_tail", "WARNING", {
+                "fallback": "visual_storyboard",
+            }, error=f"{type(exc).__name__}: {exc}")
         activity("production", "agnes_video_generation", "WARNING", {
             "fallback": "visual_storyboard",
         }, error=f"{type(exc).__name__}: {exc}")
@@ -1007,6 +1077,7 @@ for the tool result and report its video_path. End with AGNES_VIDEO_FILE={genera
         "source_video": str(generated_video_path),
         "duration_s": duration,
         "resolution": f"{width}x{height}",
+        "pexels_tail_added": len(clips) > 1,
         "fallback": "not_needed",
     })
     log("AGNES_VIDEO=SUCCESS; using Agnes-generated visual with canonical narration and audio")
