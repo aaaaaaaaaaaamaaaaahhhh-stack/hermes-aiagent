@@ -227,19 +227,43 @@ TOOLS = [
      "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["query"]}}},
     {"type": "function", "function": {"name": "web_open", "description": "Open a public HTTP(S) page and extract readable text.",
      "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}}},
+    {"type": "function", "function": {"name": "agnes_video_generator",
+     "description": "Generate a vertical animated video with Agnes AI from the supplied detailed visual prompt. Use only after the prompt has been built from the exact narration and timing; do not add narration or captions.",
+     "parameters": {"type": "object", "properties": {
+         "prompt": {"type": "string", "description": "The complete visual-only Agnes prompt."},
+         "output_path": {"type": "string", "description": "Destination MP4 path inside growth_workspace/cycles."}},
+         "required": ["prompt", "output_path"]}}},
 ]
+
+
+def _agnes_video_generator(prompt: str, output_path: str) -> dict[str, str]:
+    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 4000:
+        raise ValueError("prompt must contain 1 to 4000 characters")
+    video_path = _safe_path(output_path)
+    cycles_root = (ROOT / "growth_workspace" / "cycles").resolve()
+    if cycles_root not in video_path.parents or video_path.suffix.lower() != ".mp4":
+        raise ValueError("output_path must be an MP4 inside growth_workspace/cycles")
+    video_path.parent.mkdir(parents=True, exist_ok=True)
+    from production.agnes_video import generate_video
+
+    result = generate_video(prompt.strip(), video_path)
+    result_path = Path(result).resolve() if result else video_path.resolve()
+    if result_path != video_path.resolve() or not result_path.is_file():
+        raise RuntimeError("Agnes did not produce the requested video file")
+    return {"status": "completed", "video_path": str(result_path)}
 
 
 def _call_tool(name: str, args: dict) -> object:
     handlers = {"list_directory": _list_directory, "read_file": _read_file,
                 "write_file": _write_file, "run_command": _run_command,
-                "web_search": _web_search, "web_open": _web_open}
+                "web_search": _web_search, "web_open": _web_open,
+                "agnes_video_generator": _agnes_video_generator}
     if name not in handlers:
         raise ValueError(f"unknown tool: {name}")
     return handlers[name](**args)
 
 
-def run_agent(prompt: str) -> str | None:
+def run_agent(prompt: str, required_tool: str | None = None) -> str | None:
     """Run against Nemotron, failing over to Groq when its provider fails."""
     global LAST_AGENT_ERROR
     LAST_AGENT_ERROR = None
@@ -294,10 +318,18 @@ def run_agent(prompt: str) -> str | None:
     )
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     empty_responses = 0
+    required_tool_pending = required_tool
+    if required_tool_pending and required_tool_pending not in {
+        item["function"]["name"] for item in TOOLS
+    }:
+        LAST_AGENT_ERROR = f"unknown required tool: {required_tool_pending}"
+        return None
     while True:
         provider = providers[active_provider]
         body = {"model": provider["model"], "messages": messages, "tools": TOOLS,
-                "tool_choice": "auto", "temperature": 0.2, "max_tokens": 8192}
+                "tool_choice": ({"type": "function", "function": {"name": required_tool_pending}}
+                                if required_tool_pending else "auto"),
+                "temperature": 0.2, "max_tokens": 8192}
         headers = {"Authorization": f"Bearer {provider['key']}", "Content-Type": "application/json"}
         try:
             for attempt in range(1, PROVIDER_ATTEMPTS + 1):
@@ -384,10 +416,21 @@ def run_agent(prompt: str) -> str | None:
         for call in calls:
             function = call.get("function", {})
             try:
+                if required_tool_pending and function.get("name") != required_tool_pending:
+                    raise ValueError(f"required tool call was {required_tool_pending}")
                 args = json.loads(function.get("arguments") or "{}")
                 result = _call_tool(function.get("name", ""), args)
                 result_text = json.dumps(result, ensure_ascii=False, default=str)
+                if required_tool_pending:
+                    required_tool_pending = None
             except Exception as exc:
+                if required_tool_pending:
+                    LAST_AGENT_ERROR = (
+                        f"required tool {required_tool_pending} failed: "
+                        f"{type(exc).__name__}: {str(exc)[:400]}"
+                    )
+                    print(f"AI_AGENT_TOOL_ERROR={LAST_AGENT_ERROR}", file=sys.stderr)
+                    return None
                 result_text = json.dumps({"error": f"{type(exc).__name__}: {str(exc)[:500]}"})
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""),
                              "content": result_text[:20000]})

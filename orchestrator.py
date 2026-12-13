@@ -242,14 +242,14 @@ def check_system():
         return False
     return True
 
-def run_hermes(prompt):
+def run_hermes(prompt, *, required_tool=None):
     """Run a project-owned tool-calling session with configured provider failover."""
     global LAST_HERMES_FAILURE_KIND
     LAST_HERMES_FAILURE_KIND = None
     log("Calling the lightweight NVIDIA production agent.")
     activity("agent", "execution", "STARTED", {"component": "agent_runtime"})
     try:
-        output = agent_runtime.run_agent(prompt)
+        output = agent_runtime.run_agent(prompt, required_tool=required_tool)
     except Exception as exc:
         LAST_HERMES_FAILURE_KIND = "execution"
         activity("agent", "execution", "FAILED", error=f"{type(exc).__name__}: {exc}")
@@ -876,10 +876,25 @@ prompt stage. End with AGNES_PROMPT_FILE={prompt_path}.
         "duration_s": 12, "aspect_ratio": "9:16", "visual_style": "original stylized 3D animation",
     })
     try:
-        agent_runtime.load_local_env()
-        from production.agnes_video import AgnesGenerationError, generate_video
+        generation_request = common + f"""
+STAGE 4B — GENERATE THE NARRATION-SPECIFIC AGNES VIDEO
+The preceding Hermes stage created the complete Agnes prompt from the exact narration and its word
+timings. Here is that prompt, unchanged:
+<agnes_visual_prompt>
+{prompt}
+</agnes_visual_prompt>
 
-        generate_video(prompt, generated_video_path)
+Invoke the agnes_video_generator tool exactly once with that complete prompt unchanged and
+output_path exactly {generated_video_path}. The clip must be a cohesive vertical 9:16 animated
+visual story lasting 12 seconds, with no generated speech, captions, music, or text. Do not call
+another video service, generate or edit a substitute clip, or modify any other cycle files. Wait
+for the tool result and report its video_path. End with AGNES_VIDEO_FILE={generated_video_path}.
+"""
+        result = run_hermes(generation_request, required_tool="agnes_video_generator")
+        if not result or not generated_video_path.is_file():
+            raise RuntimeError("Hermes did not complete the Agnes video generator tool call")
+        from production.agnes_video import AgnesGenerationError
+
         duration, width, height, orientation = probe_footage(generated_video_path)
         if (duration + 0.05 < narration_duration_s or duration > 13
                 or width < 720 or height < 1280 or orientation != "vertical"):
