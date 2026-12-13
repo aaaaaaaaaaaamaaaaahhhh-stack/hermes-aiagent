@@ -40,9 +40,11 @@ LOG_DIR.mkdir(parents=True, exist_ok=True)
 MEMORY_DIR.mkdir(parents=True, exist_ok=True)
 ACTIVE_ACTIVITY = None
 LAST_HERMES_FAILURE_KIND = None
-MAX_VIDEO_DURATION_SECONDS = 12.0
-MAX_NARRATION_WORDS = 22
-MAX_NARRATION_DURATION_SECONDS = 12.0
+MAX_VIDEO_DURATION_SECONDS = 15.0
+MIN_NARRATION_WORDS = 34
+MAX_NARRATION_WORDS = 40
+MIN_NARRATION_DURATION_SECONDS = 12.0
+MAX_NARRATION_DURATION_SECONDS = 15.0
 
 
 def activity(stage, action, status, details=None, *, source="orchestrator", duration_s=None, error=None):
@@ -664,6 +666,11 @@ def _validate_rendered_duration(path, *, max_duration_s=MAX_VIDEO_DURATION_SECON
     duration_s, _, _, _ = probe_footage(path)
     if duration_s <= 0:
         raise ValueError("could not determine rendered video duration")
+    if duration_s < MIN_NARRATION_DURATION_SECONDS:
+        raise ValueError(
+            f"rendered video is {duration_s:.3f}s; it must be at least "
+            f"{MIN_NARRATION_DURATION_SECONDS:.1f}s"
+        )
     if duration_s >= max_duration_s:
         raise ValueError(
             f"rendered video is {duration_s:.3f}s; it must be under {max_duration_s:.1f}s"
@@ -690,24 +697,25 @@ def _enforce_script_word_limit(script_path, research_path, strategy_path):
             activity("production", "script_length_guard", "FAILED", error=exc)
             return False
         word_count = _spoken_word_count(script)
-        if 1 <= word_count <= MAX_NARRATION_WORDS:
+        if MIN_NARRATION_WORDS <= word_count <= MAX_NARRATION_WORDS:
             activity("production", "script_length_guard", "SUCCESS", {
-                "spoken_words": word_count, "maximum_spoken_words": MAX_NARRATION_WORDS,
+                "spoken_words": word_count, "minimum_spoken_words": MIN_NARRATION_WORDS,
+                "maximum_spoken_words": MAX_NARRATION_WORDS,
             })
             return True
         if attempt == 2:
             activity("production", "script_length_guard", "FAILED", {
-                "spoken_words": word_count, "maximum_spoken_words": MAX_NARRATION_WORDS,
+                "spoken_words": word_count, "minimum_spoken_words": MIN_NARRATION_WORDS,
+                "maximum_spoken_words": MAX_NARRATION_WORDS,
             }, error="script remained outside the spoken-word limit after two rewrite attempts")
-            log(f"STAGE_FAILED=scriptwriting; spoken word count {word_count} exceeds limit {MAX_NARRATION_WORDS}")
+            log(f"STAGE_FAILED=scriptwriting; spoken word count {word_count} is outside {MIN_NARRATION_WORDS}-{MAX_NARRATION_WORDS}")
             return False
         rewrite_prompt = f"""
 SCRIPT LENGTH CORRECTION — attempt {attempt + 1} of 2
 Read the factual research at {research_path} and strategy at {strategy_path}. Rewrite the
-spoken script at exactly {script_path} to contain no more than {MAX_NARRATION_WORDS} spoken
+spoken script at exactly {script_path} to contain {MIN_NARRATION_WORDS}–{MAX_NARRATION_WORDS} spoken
 words. Keep the selected hook as the exact opening line, preserve the one central factual point
-and its essential caveat, and deliver a clear payoff. Remove secondary examples and all padding.
-Use 16–22 words when the idea allows. Output only the narration in the file; do not modify any
+and its essential caveat, and deliver a clear payoff. Output only the narration in the file; do not modify any
 other artifact. The selected hook must be the exact opening line: {selected_hook}
 The current script has {word_count} spoken words.
 """
@@ -721,7 +729,7 @@ The current script has {word_count} spoken words.
 
 
 def _generate_cycle_narration(script_path, narration_path, strategy_path):
-    """Generate canonical narration and shorten/retry it until it is under 12 seconds."""
+    """Generate canonical narration between 12 and 15 seconds, correcting measured timing."""
     timings_path = Path(str(narration_path) + ".timings.json")
     source_path = Path(str(narration_path) + ".source.json")
     try:
@@ -730,9 +738,10 @@ def _generate_cycle_narration(script_path, narration_path, strategy_path):
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         selected_hook = ""
 
-    for attempt in range(3):
+    max_attempts = 4
+    for attempt in range(max_attempts):
         activity("production", "narration_generation", "STARTED", {
-            "script": str(script_path), "attempt": attempt + 1, "max_attempts": 3,
+            "script": str(script_path), "attempt": attempt + 1, "max_attempts": max_attempts,
         })
         command = [str(HERMES_PYTHON), str(BASE_DIR / "production" / "edge_tts_narration.py"),
                    str(script_path), str(narration_path)]
@@ -761,9 +770,10 @@ def _generate_cycle_narration(script_path, narration_path, strategy_path):
         try:
             timing = json.loads(timings_path.read_text(encoding="utf-8"))
             duration = float(timing.get("audio_duration_s") or 0)
-            if not 0 < duration < MAX_NARRATION_DURATION_SECONDS:
+            if not MIN_NARRATION_DURATION_SECONDS <= duration < MAX_NARRATION_DURATION_SECONDS:
                 raise ValueError(
-                    f"narration is {duration:.3f}s; it must be under "
+                    f"narration is {duration:.3f}s; required range is "
+                    f"{MIN_NARRATION_DURATION_SECONDS:.1f}s to under "
                     f"{MAX_NARRATION_DURATION_SECONDS:.1f}s"
                 )
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
@@ -772,6 +782,7 @@ def _generate_cycle_narration(script_path, narration_path, strategy_path):
         else:
             activity("production", "narration_duration_guard", "SUCCESS", {
                 "duration_s": duration,
+                "minimum_duration_s_inclusive": MIN_NARRATION_DURATION_SECONDS,
                 "maximum_duration_s_exclusive": MAX_NARRATION_DURATION_SECONDS,
             })
             activity("production", "narration_generation", "SUCCESS", {
@@ -781,25 +792,49 @@ def _generate_cycle_narration(script_path, narration_path, strategy_path):
             return duration
 
         activity("production", "narration_duration_guard", "WARNING", {
+            "minimum_duration_s_inclusive": MIN_NARRATION_DURATION_SECONDS,
             "maximum_duration_s_exclusive": MAX_NARRATION_DURATION_SECONDS,
             "attempt": attempt + 1,
         }, error=last_error)
-        if attempt == 2:
+        if duration is None:
             activity("production", "narration_generation", "FAILED", {
                 "attempt": attempt + 1,
-            }, error="narration remained 12 seconds or longer after two script corrections")
-            log(f"STAGE_FAILED=narration; could not get narration under {MAX_NARRATION_DURATION_SECONDS:.1f}s")
+            }, error="narration timing evidence is invalid; cannot measure duration")
+            return None
+        if attempt + 1 == max_attempts:
+            activity("production", "narration_generation", "FAILED", {
+                "attempt": attempt + 1,
+            }, error="narration remained outside the 12–15 second target after script corrections")
+            log(
+                "STAGE_FAILED=narration; duration must be at least "
+                f"{MIN_NARRATION_DURATION_SECONDS:.1f}s and under "
+                f"{MAX_NARRATION_DURATION_SECONDS:.1f}s"
+            )
             return None
 
-        target_words = 18 - attempt * 3
+        if duration < MIN_NARRATION_DURATION_SECONDS:
+            minimum_words = min(MAX_NARRATION_WORDS, MIN_NARRATION_WORDS + attempt * 3)
+            target_words = MAX_NARRATION_WORDS
+            correction_instruction = (
+                f"Expand the script to between {minimum_words} and {MAX_NARRATION_WORDS} spoken words. "
+                "Add one useful, factual example or clarify the payoff; do not add filler."
+            )
+        else:
+            minimum_words = None
+            target_words = max(MIN_NARRATION_WORDS, 34 - attempt * 3)
+            correction_instruction = (
+                f"Condense the script to no more than {target_words} spoken words while "
+                "preserving the key fact, caveat, and payoff."
+            )
         correction_prompt = f"""
-NARRATION DURATION CORRECTION — attempt {attempt + 1} of 2
+NARRATION DURATION CORRECTION — attempt {attempt + 1} of {max_attempts - 1}
 Read the research at {Path(strategy_path).parent / 'topic_research.json'} and strategy at
-{strategy_path}. Rewrite the spoken narration at exactly {script_path} to no more than
-{target_words} words. The prior canonical Edge TTS narration measured {duration:.3f} seconds;
-the new narration must be comfortably under 12 seconds. Keep this exact selected hook as the
+{strategy_path}. Rewrite the spoken narration at exactly {script_path}. {correction_instruction}
+The prior canonical Edge TTS narration measured {duration:.3f} seconds; the new narration must be
+at least {MIN_NARRATION_DURATION_SECONDS:.1f} seconds and under {MAX_NARRATION_DURATION_SECONDS:.1f}
+seconds when synthesized. Keep this exact selected hook as the
 opening words: {selected_hook}
-Keep one key factual point, its essential caveat, and a clear payoff. Remove everything else.
+Keep one key factual point, its essential caveat, and a clear payoff.
 Output only spoken narration in the script file; do not modify any other cycle files.
 """
         if _run_cycle_stage(f"narration_duration_correction_{attempt + 1}", correction_prompt,
@@ -809,11 +844,14 @@ Output only spoken narration in the script file; do not modify any other cycle f
             }, error="script correction for narration duration failed")
             return None
         corrected_script = script_path.read_text(encoding="utf-8").strip()
-        if _spoken_word_count(corrected_script) > target_words:
+        corrected_words = _spoken_word_count(corrected_script)
+        if (corrected_words > target_words
+                or (minimum_words is not None and corrected_words < minimum_words)):
             activity("production", "narration_generation", "FAILED", {
-                "spoken_words": _spoken_word_count(corrected_script),
+                "spoken_words": corrected_words,
+                "minimum_spoken_words": minimum_words,
                 "maximum_spoken_words": target_words,
-            }, error="corrected narration exceeded its word limit")
+            }, error="corrected narration did not meet its requested word range")
             return None
     return None
 
@@ -897,11 +935,28 @@ for the tool result and report its video_path. End with AGNES_VIDEO_FILE={genera
         from production.agnes_video import AgnesGenerationError
 
         duration, width, height, orientation = probe_footage(generated_video_path)
-        if (duration + 0.05 < narration_duration_s or duration > 13
+        if (duration < 11.5 or duration > 13
                 or width < 720 or height < 1280 or orientation != "vertical"):
             raise AgnesGenerationError(
-                "Agnes video is shorter than the narration or failed portrait-resolution validation"
+                "Agnes video duration or portrait-resolution validation failed"
             )
+        if duration + 0.05 < narration_duration_s:
+            padded_video_path = manifest_path.parent / "agnes_source_padded.mp4"
+            padding_s = narration_duration_s - duration
+            pad_result = subprocess.run([
+                "ffmpeg", "-y", "-i", str(generated_video_path),
+                "-vf", f"tpad=stop_mode=clone:stop_duration={padding_s:.3f}",
+                "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(padded_video_path),
+            ], cwd=BASE_DIR, capture_output=True, text=True, check=False, timeout=180)
+            if pad_result.returncode != 0 or not padded_video_path.is_file():
+                raise AgnesGenerationError(
+                    "could not extend the final Agnes frame to cover narration: "
+                    + (pad_result.stderr.strip()[-500:] or "ffmpeg did not create output")
+                )
+            generated_video_path = padded_video_path
+            duration, width, height, orientation = probe_footage(generated_video_path)
+            log(f"AGNES_VIDEO_PADDED_TO_NARRATION=true; duration_s={duration:.3f}")
         project = json.loads(manifest_path.read_text(encoding="utf-8"))
         project = _restore_canonical_manifest_fields(
             project, cycle_id=ACTIVE_ACTIVITY.cycle_id, selected_topic=selected_topic,
@@ -1175,7 +1230,7 @@ CURRENT-CYCLE CONTEXT:
 GLOBAL EDITORIAL RULES:
 - Channel niche: everyday social psychology, human behaviour, relationships, social dynamics, communication, and practical social skills.
 - Audience: English-speaking young people ages 12–30. Use recognizable everyday situations and plain, engaging English.
-- The narration and finished video must be under 12 seconds. Target 9–11 seconds including narration pauses.
+- The narration and finished video must be 12–15 seconds. Narration must never be shorter than 12 seconds.
 - Do not switch topic or broaden into unrelated general knowledge.
 - Never invent research findings, statistics, sources, experts, trends, or causal claims.
 - Keep each Short focused on one useful point, with no intro, padding, or extended transitions.
@@ -1216,7 +1271,7 @@ For each hook candidate include format, exact_line, visual_opening, clarity, cur
 emotional_relevance, credibility, and immediate_comprehension. Select one strongest truthful
 hook and record selected_hook, selected_hook_format, and selection_reason. Include no fake
 urgency, unsupported authority, or sensational claims. Keep the promise narrow enough to fulfil
-in a 9–11 second narration of 16–22 spoken words; the finished video must be under 12 seconds.
+in a 12–15 second narration of 34–40 spoken words; the finished video must also be 12–15 seconds.
 Do not write the full script or choose titles yet.
 End your response with STRATEGY_FILE={strategy_path}.
 """
@@ -1238,8 +1293,8 @@ Use the selected hook verbatim as the first spoken line. Explain one idea clearl
 two familiar examples, preserve factual caveats, and deliver the promised payoff. Write natural
 spoken English, not an essay. Use purposeful commas and sentence breaks for natural breath
 pauses; avoid decorative ellipses and punctuation that could confuse narration alignment. Target
-16–22 spoken words and 9–11 seconds including pauses. The narration and finished video must be
-under 12 seconds. Use one concise example; do not pad or rush. Write only the spoken narration
+34–40 spoken words and 12–15 seconds including pauses. The narration and finished video must be
+at least 12 seconds and under 15 seconds. Use one concise example; do not pad or rush. Write only the spoken narration
 to {script_path}. Do not edit {manifest_path} or any other cycle file. Do not generate audio,
 download footage, render, or create titles in this stage. End with SCRIPT_FILE={script_path}.
 """
@@ -1355,8 +1410,8 @@ string keys mood and atmosphere plus numeric energy, intensity, and tension valu
 Do not write music_intent as prose or a list. Describe the video's overall mood, music mood,
 energy (0–1), emotional intensity (0–1), tension (0–1), and desired atmosphere in those fields.
 Python selects the local music path automatically; do not set music to a filesystem path.
-Add a context-aware audio_plan.sfx_events list, normally 1–3 purposeful events for a 9–11 second
-Short when appropriate local effects exist. Keep the total storyboard under 12 seconds and do not
+Add a context-aware audio_plan.sfx_events list, normally 1–3 purposeful events for a 12–15 second
+Short when appropriate local effects exist. Keep the total storyboard between 12 and 15 seconds and do not
 add holds or transition tails beyond the narration. Each event should include event_id, category, anchor_text
 (an exact short phrase from the script), purpose, volume (0–1), and optional duration_s/fade_in_s/
 fade_out_s. Choose transitions, reveals, impacts, ambience, or suspense only where the visual and
@@ -1421,10 +1476,12 @@ list the directory first, then read specific files. Do not edit or rebuild foota
         rendered_duration_s = _validate_rendered_duration(output_path)
     except (OSError, ValueError) as exc:
         activity("production", "render_duration_validation", "FAILED", {
+            "minimum_duration_s": MIN_NARRATION_DURATION_SECONDS,
             "maximum_duration_s": MAX_VIDEO_DURATION_SECONDS,
         }, error=exc)
         log(
-            f"STAGE_FAILED=render; rendered video must be under {MAX_VIDEO_DURATION_SECONDS:.1f} seconds "
+            f"STAGE_FAILED=render; rendered video must be at least {MIN_NARRATION_DURATION_SECONDS:.1f} seconds "
+            f"and under {MAX_VIDEO_DURATION_SECONDS:.1f} seconds "
             f"or could not be measured: {exc}"
         )
         return False
