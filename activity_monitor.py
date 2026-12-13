@@ -97,7 +97,7 @@ def new_event(
     duration_s: float | None = None,
     error: Any = None,
 ) -> dict[str, Any]:
-    allowed = {"STARTED", "SUCCESS", "FAILED", "SKIPPED", "REPORTED", "INFO"}
+    allowed = {"STARTED", "SUCCESS", "FAILED", "SKIPPED", "REPORTED", "INFO", "WARNING"}
     normalized_status = str(status).upper()
     if normalized_status not in allowed:
         raise ValueError(f"unsupported activity status: {status}")

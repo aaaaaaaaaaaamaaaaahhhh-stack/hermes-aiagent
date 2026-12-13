@@ -159,6 +159,7 @@ jobs:
           # Sync only reviewed code files. Do not copy .env, .private, media, or runtime state.
           files=(
             agent_runtime.py
+            activity_monitor.py
             orchestrator.py
             topic_selector.py
             daily_upload_ledger.py

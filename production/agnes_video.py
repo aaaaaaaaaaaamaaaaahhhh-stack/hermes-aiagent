@@ -18,8 +18,8 @@ POLL_ATTEMPTS = 90
 POLL_INTERVAL_SECONDS = 10
 MAX_VIDEO_BYTES = 250 * 1024 * 1024
 MAX_REDIRECTS = 5
-SUBMISSION_ATTEMPTS = 4
-QUEUE_RETRY_DELAYS_SECONDS = (20, 40, 60)
+SUBMISSION_RETRIES = 800
+QUEUE_RETRY_INTERVAL_SECONDS = 1
 RETRYABLE_SUBMISSION_STATUSES = {429, 502, 503, 504}
 
 
@@ -100,7 +100,7 @@ def _submit_video(headers: dict, prompt: str, sleep) -> dict:
         "size": "720P",
         "aspect_ratio": "9:16",
     }
-    for attempt in range(SUBMISSION_ATTEMPTS):
+    for attempt in range(SUBMISSION_RETRIES + 1):
         try:
             response = requests.post(
                 f"{BASE_URL}/v1/videos", headers=headers, json=request,
@@ -111,25 +111,33 @@ def _submit_video(headers: dict, prompt: str, sleep) -> dict:
         except (requests.RequestException, ValueError) as exc:
             code, status = _submission_error(getattr(exc, "response", None))
             retryable = code == "video_queue_full" or status in RETRYABLE_SUBMISSION_STATUSES
-            if retryable and attempt + 1 < SUBMISSION_ATTEMPTS:
-                delay = QUEUE_RETRY_DELAYS_SECONDS[min(attempt, len(QUEUE_RETRY_DELAYS_SECONDS) - 1)]
-                print(f"AGNES_SUBMISSION_RETRY={attempt + 1}/{SUBMISSION_ATTEMPTS - 1}; code={code or status}; delay={delay}s", flush=True)
-                sleep(delay)
+            if retryable and attempt < SUBMISSION_RETRIES:
+                print(
+                    f"AGNES_SUBMISSION_RETRY={attempt + 1}/{SUBMISSION_RETRIES}; "
+                    f"code={code or status}; delay={QUEUE_RETRY_INTERVAL_SECONDS}s",
+                    flush=True,
+                )
+                sleep(QUEUE_RETRY_INTERVAL_SECONDS)
                 continue
             reason = code or (f"HTTP {status}" if status else type(exc).__name__)
             raise AgnesGenerationError(f"Agnes submission failed: {reason}") from exc
 
         if isinstance(submission, dict) and str(submission.get("code") or "").strip().lower() == "video_queue_full":
-            if attempt + 1 < SUBMISSION_ATTEMPTS:
-                delay = QUEUE_RETRY_DELAYS_SECONDS[min(attempt, len(QUEUE_RETRY_DELAYS_SECONDS) - 1)]
-                print(f"AGNES_SUBMISSION_RETRY={attempt + 1}/{SUBMISSION_ATTEMPTS - 1}; code=video_queue_full; delay={delay}s", flush=True)
-                sleep(delay)
+            if attempt < SUBMISSION_RETRIES:
+                print(
+                    f"AGNES_SUBMISSION_RETRY={attempt + 1}/{SUBMISSION_RETRIES}; "
+                    f"code=video_queue_full; delay={QUEUE_RETRY_INTERVAL_SECONDS}s",
+                    flush=True,
+                )
+                sleep(QUEUE_RETRY_INTERVAL_SECONDS)
                 continue
-            raise AgnesGenerationError("Agnes submission failed: video_queue_full after bounded retries")
+            raise AgnesGenerationError(
+                f"Agnes submission failed: video_queue_full after {SUBMISSION_RETRIES} retries"
+            )
         if not isinstance(submission, dict):
             raise AgnesGenerationError("Agnes returned an invalid submission response")
         return submission
-    raise AgnesGenerationError("Agnes submission exhausted its retry limit")
+    raise AgnesGenerationError(f"Agnes submission exhausted {SUBMISSION_RETRIES} retries")
 
 
 def _download_video(url: str, output_path: Path) -> None:
