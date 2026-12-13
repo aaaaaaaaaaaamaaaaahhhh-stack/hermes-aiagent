@@ -70,46 +70,6 @@ def load_learning_state():
             pass
     return {}
 
-FALLBACK_CANDIDATES = [
-    ("Why delayed replies can feel like rejection", "communication"),
-    ("How people show interest without saying it directly", "relationships"),
-    ("Why over-apologizing changes a conversation", "communication"),
-    ("How boundaries can protect a friendship", "boundaries"),
-    ("Why small disagreements can become personal", "conflict"),
-    ("How listening changes a difficult conversation", "communication"),
-    ("Why reassurance can feel temporary in relationships", "relationships"),
-    ("How first impressions shift during a conversation", "first_impressions"),
-    ("How first impressions shift when someone breaks a familiar pattern", "first_impressions"),
-    ("Why notifications make it harder to focus on a conversation", "social_media"),
-    ("How a brief pause changes what people notice in a disagreement", "conflict"),
-    ("Why small gestures shape the way people read a first meeting", "first_impressions"),
-    ("How online status changes the meaning of an unread message", "social_media"),
-    ("Why attention can feel different from approval", "attention_and_validation"),
-    ("How people decide whether to speak up in a group", "friendship"),
-    ("Why a first impression can change after one unexpected reaction", "first_impressions"),
-]
-NOVELTY_FALLBACK_CANDIDATES = [
-    ("Why silence feels awkward even when nothing is wrong", "communication"),
-    ("How people read tone differently in short messages", "communication"),
-    ("Why saying no can feel risky in a close friendship", "boundaries"),
-    ("How eye contact changes the feeling of a first meeting", "first_impressions"),
-    ("Why people replay one awkward moment after a conversation", "social_anxiety"),
-    ("How defensiveness changes the direction of a disagreement", "conflict"),
-    ("Why a sincere compliment can still feel uncomfortable", "relationships"),
-    ("How group chats can make friends feel left out", "friendship"),
-    ("Why people mirror gestures without noticing", "first_impressions"),
-    ("How people pleasing changes the way boundaries are heard", "boundaries"),
-    ("Why a delayed answer feels different in a new relationship", "relationships"),
-    ("How notifications pull attention away from real conversations", "social_media"),
-    ("Why people agree too quickly when a conversation feels tense", "conflict"),
-    ("How a small apology can soften a difficult conversation", "conflict"),
-    ("Why some people avoid asking for clarification", "communication"),
-    ("How being ignored changes the way neutral cues are read", "attention_and_validation"),
-    ("Why shared jokes can make a new friendship feel closer", "friendship"),
-    ("How confidence changes the way people use eye contact", "first_impressions"),
-    ("Why online status can make a message feel more important", "social_media"),
-    ("How reassurance changes the way people interpret a pause", "attention_and_validation"),
-]
 _OFF_NICHE = {"animal", "animals", "dog", "dogs", "cat", "cats", "geography", "country", "countries",
               "capital", "capitals", "celebrity", "celebrity", "singer", "football", "basketball",
               "volcano", "planet", "space", "random", "trivia", "health", "medical", "medicine",
@@ -128,30 +88,6 @@ def _words(value):
 def _similarity(left, right):
     a, b = _words(left), _words(right)
     return len(a & b) / len(a | b) if a and b else 0.0
-
-
-def _history_similarity(topic, history):
-    return max((_similarity(topic, prior) for prior in history), default=0.0)
-
-
-def _fallback_row(topic, category, previous_norm, source_titles):
-    similarity = _history_similarity(topic, previous_norm)
-    editorial = score_topic(topic, category, "editorial_fallback")
-    exact = topic.casefold() in previous_norm
-    penalty = -100.0 if exact else -40.0 if similarity >= 0.55 else 0.0
-    title_similarity = max((_similarity(topic, title) for title in source_titles), default=0.0)
-    return {"topic": topic, "theme": category, "category": category,
-            "source": "editorial_fallback",
-            "score": round(max(0, editorial["score"] + penalty), 2),
-            "combined_score_before_duplicate_penalty": editorial["score"],
-            "duplicate_penalty": penalty,
-            "topic_is_new": not exact and similarity < 0.55,
-            "topic_history_similarity": round(similarity, 3),
-            "score_formula": "editorial_score; nonblocking novelty fallback",
-            "editorial_score": editorial,
-            "creator_evidence": {"status": "unavailable"},
-            "original_angle": topic,
-            "originality_similarity_max": round(title_similarity, 3)}
 
 
 def _history(path: str | Path = TOPICS_HISTORY) -> list[str]:
@@ -177,48 +113,36 @@ def is_minddecoded_topic(topic: str, category: str | None = None) -> bool:
     return bool(words & niche_words)
 
 
-def _candidate_rows(intelligence: dict | None) -> tuple[list[dict], bool]:
-    valid_status = isinstance(intelligence, dict) and intelligence.get("status") in {"fresh", "cached", "partial"}
+def _candidate_rows(intelligence: dict | None) -> list[dict]:
+    """Build candidates only from usable creator clusters; never add editorial rows."""
+    valid_status = (isinstance(intelligence, dict)
+                    and intelligence.get("status") in {"fresh", "cached", "partial"})
     clusters = intelligence.get("topic_clusters", []) if valid_status else []
+    videos = intelligence.get("videos", []) if valid_status else []
     if not isinstance(clusters, list):
         clusters = []
-    videos = intelligence.get("videos", []) if valid_status else []
+    if not isinstance(videos, list):
+        videos = []
     title_by_id = {item.get("video_id"): item.get("title", "") for item in videos
                    if isinstance(item, dict) and item.get("video_id")}
     rows = []
-    seen_topics = set()
     for cluster in clusters:
         if not isinstance(cluster, dict):
             continue
         category = str(cluster.get("cluster_id", ""))
         topic = str(cluster.get("original_angle_seed") or ANGLE_TEMPLATES.get(category, "")).strip()
-        if not topic or category not in TOPIC_TAXONOMY or not is_minddecoded_topic(topic, category):
+        video_ids = cluster.get("video_ids")
+        if (not topic or category not in TOPIC_TAXONOMY or not is_minddecoded_topic(topic, category)
+                or not isinstance(video_ids, list) or not video_ids):
             continue
-        titles = [title_by_id.get(video_id, "") for video_id in cluster.get("video_ids", [])]
+        titles = [title_by_id.get(video_id, "") for video_id in video_ids]
         max_similarity = max((_similarity(topic, title) for title in titles if title), default=0.0)
-        if max_similarity >= 0.55 or topic.lower() in seen_topics:
+        if max_similarity >= 0.80:
             continue
-        seen_topics.add(topic.lower())
         rows.append({"topic": topic, "theme": category.replace("_", " "),
                      "category": category, "source": "curated_creator_intelligence",
                      "cluster": cluster, "max_creator_title_similarity": round(max_similarity, 3)})
-    usable_clusters = [cluster for cluster in clusters if isinstance(cluster, dict)
-                       and cluster.get("video_ids")]
-    if rows:
-        return rows, bool(usable_clusters)
-    # Keep creator evidence attached when a fixed creator angle is too similar
-    # to its source titles. Editorial angles remain original, while evidence
-    # describes the matching creator cluster that informed their category.
-    by_category = {str(cluster.get("cluster_id")): cluster for cluster in usable_clusters}
-    fallback = []
-    for topic, category in FALLBACK_CANDIDATES:
-        cluster = by_category.get(category)
-        titles = [title_by_id.get(video_id, "") for video_id in cluster.get("video_ids", [])] if cluster else []
-        similarity = max((_similarity(topic, title) for title in titles if title), default=0.0)
-        fallback.append({"topic": topic, "theme": category.replace("_", " "), "category": category,
-                         "source": "creator_informed_editorial_fallback" if cluster else "editorial_fallback",
-                         "cluster": cluster, "max_creator_title_similarity": round(similarity, 3)})
-    return fallback, bool(usable_clusters)
+    return rows
 
 
 def _creator_evidence(candidate: dict, intelligence: dict | None) -> tuple[float | None, dict]:
@@ -250,132 +174,64 @@ def _creator_evidence(candidate: dict, intelligence: dict | None) -> tuple[float
 
 def select_topic(creator_intelligence=None, learning_state=None, previously_used_topics=None,
                  topics_history_path: str | Path = TOPICS_HISTORY, recent_topics=None):
-    """Rank original MindDecoded angles with editorial and curated creator evidence."""
-    candidates, evidence_available = _candidate_rows(creator_intelligence)
-    history = _history(topics_history_path)
+    """Select only from usable approved creator evidence."""
+    candidates = _candidate_rows(creator_intelligence)
+    previous = []
     if isinstance(recent_topics, list):
-        history.extend(str(item.get("topic", "") if isinstance(item, dict) else item)
-                       for item in recent_topics)
-    if isinstance(previously_used_topics, list):
-        history.extend(str(item.get("topic", "") if isinstance(item, dict) else item)
-                       for item in previously_used_topics)
-    if isinstance(learning_state, dict) and isinstance(learning_state.get("previously_used_topics"), list):
-        history.extend(str(item.get("topic", "") if isinstance(item, dict) else item)
-                       for item in learning_state["previously_used_topics"])
-    previous_norm = {item.strip().casefold() for item in history if item and item.strip()}
-    source_titles = []
-    if evidence_available and isinstance(creator_intelligence, dict):
-        source_titles = [str(item.get("title") or "") for item in creator_intelligence.get("videos", [])
-                         if isinstance(item, dict) and item.get("title")]
-
+        previous = [str(item.get("topic", "") if isinstance(item, dict) else item).strip()
+                    for item in recent_topics]
+    previous_norm = {item.casefold() for item in previous if item}
     ranked = []
     for candidate in candidates:
         topic, category = candidate["topic"], candidate["category"]
-        if not is_minddecoded_topic(topic, category):
-            continue
-        max_similarity = max((_similarity(topic, title) for title in source_titles), default=0.0)
-        editorial = score_topic(topic, candidate["theme"], candidate["source"])
-        evidence_score, evidence = _creator_evidence(candidate, creator_intelligence) if evidence_available else (None, {"status": "unavailable", "factors": {}, "weights": _EVIDENCE_WEIGHTS})
+        evidence_score, evidence = _creator_evidence(candidate, creator_intelligence)
         if evidence_score is None:
-            combined = editorial["score"]
-            score_formula = "editorial_score; creator evidence unavailable or stale"
-        else:
-            combined = 0.70 * editorial["score"] + 0.30 * evidence_score
-            score_formula = "0.70 * editorial_score + 0.30 * creator_evidence_score"
+            continue
         history_similarity = max((_similarity(topic, prior) for prior in previous_norm), default=0.0)
         exact_repeat = topic.casefold() in previous_norm
-        penalty = 0.0
-        if exact_repeat:
-            penalty = -100.0
-        else:
-            if history_similarity >= 0.55:
-                penalty = -40.0
+        penalty = -40.0 if exact_repeat or history_similarity >= 0.55 else 0.0
         ranked.append({
             "topic": topic,
             "theme": candidate["theme"],
             "category": category,
-            "source": candidate["source"],
-            "score": round(max(0.0, combined + penalty), 2),
-            "combined_score_before_duplicate_penalty": round(combined, 2),
+            "source": "curated_creator_intelligence",
+            "score": round(max(0.0, evidence_score + penalty), 2),
+            "creator_evidence_score": evidence_score,
+            "combined_score_before_duplicate_penalty": evidence_score,
             "duplicate_penalty": penalty,
             "topic_is_new": not exact_repeat and history_similarity < 0.55,
             "topic_history_similarity": round(history_similarity, 3),
-            "score_formula": score_formula,
-            "editorial_score": editorial,
+            "score_formula": "creator_evidence_score with recent-topic penalty",
             "creator_evidence": evidence,
             "original_angle": topic,
-            "originality_similarity_max": round(max_similarity, 3),
+            "originality_similarity_max": candidate["max_creator_title_similarity"],
         })
-    # If creator candidates are exhausted by history, add fresh editorial
-    # angles. Novelty is a ranking preference; repeats remain valid fallbacks.
-    if not any(item.get("topic_is_new") for item in ranked):
-        existing = {item["topic"].casefold() for item in ranked}
-        for topic, category in FALLBACK_CANDIDATES + NOVELTY_FALLBACK_CANDIDATES:
-            if topic.casefold() in existing or not is_minddecoded_topic(topic, category):
-                continue
-            history_similarity = max((_similarity(topic, prior) for prior in previous_norm), default=0.0)
-            exact_repeat = topic.casefold() in previous_norm
-            penalty = -100.0 if exact_repeat else -40.0 if history_similarity >= 0.55 else 0.0
-            editorial = score_topic(topic, category, "editorial_fallback")
-            ranked.append({
-                "topic": topic, "theme": category.replace("_", " "), "category": category,
-                "source": "editorial_fallback",
-                "score": round(max(0.0, editorial["score"] + penalty), 2),
-                "combined_score_before_duplicate_penalty": editorial["score"],
-                "duplicate_penalty": penalty,
-                "topic_is_new": not exact_repeat and history_similarity < 0.55,
-                "topic_history_similarity": round(history_similarity, 3),
-                "score_formula": "editorial_score; novelty fallback",
-                "editorial_score": editorial,
-                "creator_evidence": {"status": "unavailable"},
-                "original_angle": topic,
-                "originality_similarity_max": 0.0,
-            })
-    if not ranked:
-        # Choose the least title-similar safe editorial angle, retaining history
-        # penalties even when every evidence-backed angle was filtered.
-        fallback_rows = []
-        for topic, category in FALLBACK_CANDIDATES + NOVELTY_FALLBACK_CANDIDATES:
-            similarity = max((_similarity(topic, title) for title in source_titles), default=0.0)
-            editorial = score_topic(topic, category, "editorial_fallback")
-            history_similarity = _history_similarity(topic, previous_norm)
-            exact_repeat = topic.casefold() in previous_norm
-            penalty = -100.0 if exact_repeat else -40.0 if history_similarity >= 0.55 else 0.0
-            if not penalty:
-                for prior in previous_norm:
-                    union = _words(topic) | _words(prior)
-                    if union and len(_words(topic) & _words(prior)) / len(union) >= 0.55:
-                        penalty = -40.0
-                        break
-            fallback_rows.append({"topic": topic, "theme": category, "category": category,
-                                  "source": "editorial_fallback",
-                                  "score": round(max(0, editorial["score"] + penalty), 2),
-                                  "combined_score_before_duplicate_penalty": editorial["score"],
-                                  "duplicate_penalty": penalty,
-                                  "topic_is_new": not exact_repeat and history_similarity < 0.55,
-                                  "topic_history_similarity": round(history_similarity, 3),
-                                  "score_formula": "editorial_score; safe fallback",
-                                  "editorial_score": editorial,
-                                  "creator_evidence": {"status": "unavailable"},
-                                  "original_angle": topic,
-                                  "originality_similarity_max": round(similarity, 3)})
-        fallback_rows.sort(key=lambda item: (item["originality_similarity_max"], -item["score"]))
-        ranked = fallback_rows
-    ranked.sort(key=lambda item: (item.get("topic_is_new", False), item["score"]), reverse=True)
-    selected = ranked[0]
+    ranked.sort(key=lambda item: (item["score"], item["creator_evidence_score"]), reverse=True)
     status = creator_intelligence.get("status", "unavailable") if isinstance(creator_intelligence, dict) else "unavailable"
-    rationale = (f"Selected the original angle '{selected['topic']}' using its editorial score and "
-                 f"{selected['creator_evidence'].get('status', 'unavailable')} curated creator evidence. "
+    if not ranked:
+        return {
+            "selected_topic": "",
+            "topic_selection_rationale": "No usable approved creator evidence was available; no editorial fallback was selected.",
+            "ranked_candidates": [],
+            "avoidance_note": "No candidate is selected without usable approved creator evidence.",
+            "creator_research_status": status,
+            "creator_evidence_available": False,
+            "topic_history_count": sum(bool(item) for item in previous),
+            "score_formula": "creator_evidence_score only",
+            "performance_semantics": "creator-relative public view evidence; not search volume or predicted future views",
+        }
+    selected = ranked[0]
+    rationale = (f"Selected '{selected['topic']}' using its curated creator evidence score. "
                  "Public creator performance is relative historical evidence, not search volume or a forecast.")
     return {
         "selected_topic": selected["topic"],
         "topic_selection_rationale": rationale,
-        "avoidance_note": "Previously used or similar topics are strongly deprioritized; choose an unused topic whenever one is available.",
         "ranked_candidates": ranked[:10],
+        "avoidance_note": "Only creator-backed topics are considered; recent cycle topics receive a score penalty.",
         "creator_research_status": status,
-        "creator_evidence_available": evidence_available,
-        "topic_history_count": len(previous_norm),
-        "score_formula": "0.70 * existing_editorial_score + 0.30 * creator_evidence_score; editorial-only fallback",
+        "creator_evidence_available": True,
+        "topic_history_count": sum(bool(item) for item in previous),
+        "score_formula": "creator_evidence_score only, with a recent-topic penalty",
         "performance_semantics": "creator-relative public view evidence; not search volume or predicted future views",
     }
 
