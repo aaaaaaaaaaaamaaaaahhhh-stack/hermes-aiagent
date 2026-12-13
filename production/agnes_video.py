@@ -15,7 +15,7 @@ import requests
 BASE_URL = "https://apihub.agnes-ai.com"
 MODEL = "agnes-video-2.5-flash"
 POLL_ATTEMPTS = 90
-POLL_INTERVAL_SECONDS = 10
+POLL_INTERVAL_SECONDS = 1
 MAX_VIDEO_BYTES = 250 * 1024 * 1024
 MAX_REDIRECTS = 5
 SUBMISSION_RETRIES = 200
