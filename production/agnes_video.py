@@ -227,10 +227,26 @@ def generate_video(prompt: str, output_path: str | Path, *,
             )
             status_response.raise_for_status()
             data = status_response.json()
-        except (requests.RequestException, ValueError) as exc:
+        except requests.RequestException as exc:
+            status_code = getattr(getattr(exc, "response", None), "status_code", None)
+            retryable = (
+                isinstance(exc, (requests.ConnectionError, requests.Timeout))
+                or status_code in RETRYABLE_SUBMISSION_STATUSES
+            )
+            if retryable and attempt + 1 < POLL_ATTEMPTS:
+                print(
+                    f"AGNES_POLL_RETRY={attempt + 1}/{POLL_ATTEMPTS - 1}; "
+                    f"status={status_code or type(exc).__name__}; "
+                    f"delay={POLL_INTERVAL_SECONDS}s",
+                    flush=True,
+                )
+                continue
             raise AgnesGenerationError(
-                f"Agnes status check failed: {type(exc).__name__}"
+                f"Agnes status check failed: HTTP {status_code}"
+                if status_code else f"Agnes status check failed: {type(exc).__name__}"
             ) from exc
+        except ValueError as exc:
+            raise AgnesGenerationError("Agnes status check returned invalid JSON") from exc
         if not isinstance(data, dict):
             raise AgnesGenerationError("Agnes returned an invalid status response")
         status = str(data.get("status", "")).strip().lower()

@@ -892,7 +892,8 @@ for the tool result and report its video_path. End with AGNES_VIDEO_FILE={genera
 """
         result = run_hermes(generation_request, required_tool="agnes_video_generator")
         if not result or not generated_video_path.is_file():
-            raise RuntimeError("Hermes did not complete the Agnes video generator tool call")
+            detail = agent_runtime.LAST_AGENT_ERROR or "Agnes tool returned no video"
+            raise RuntimeError(f"Hermes Agnes video generator failed: {detail}")
         from production.agnes_video import AgnesGenerationError
 
         duration, width, height, orientation = probe_footage(generated_video_path)
