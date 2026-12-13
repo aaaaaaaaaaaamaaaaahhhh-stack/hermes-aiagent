@@ -18,10 +18,12 @@ import requests
 ROOT = Path(__file__).resolve().parent
 ENV_FILE = ROOT / ".env"
 MAX_FILE_BYTES = 300_000
-PROVIDER_ATTEMPTS = 3
+PROVIDER_ATTEMPTS = 5
 EMPTY_RESPONSE_ATTEMPTS = 3
 RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
 DEFAULT_PROVIDER_READ_TIMEOUT_SECONDS = 90
+DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b"
+PREVIOUS_GROQ_MODEL = "openai/gpt-oss-120b"
 LAST_AGENT_ERROR: str | None = None
 
 
@@ -37,6 +39,28 @@ def load_local_env() -> None:
         key, value = key.strip(), value.strip().strip('"').strip("'")
         if key and key.replace("_", "").isalnum():
             os.environ.setdefault(key, value)
+
+
+def _provider_error_detail(exc: requests.RequestException, limit: int = 700) -> str:
+    """Include the provider's safe error message, which requests.HTTPError omits."""
+    response = getattr(exc, "response", None)
+    if response is None:
+        return ""
+    try:
+        payload = response.json()
+    except (ValueError, requests.RequestException):
+        payload = None
+    if isinstance(payload, dict):
+        detail = payload.get("error", payload)
+        if isinstance(detail, dict):
+            parts = [detail.get(key) for key in ("code", "type", "message") if detail.get(key)]
+            text = "; ".join(str(part) for part in parts)
+        else:
+            text = str(detail)
+    else:
+        text = str(getattr(response, "text", "") or "")
+    text = " ".join(text.split())
+    return text[:limit]
 
 
 load_local_env()
@@ -279,6 +303,14 @@ def run_agent(prompt: str, required_tool: str | None = None) -> str | None:
         LAST_AGENT_ERROR = "AGENT_PROVIDER_READ_TIMEOUT_SECONDS must be a positive integer"
         print(f"AI_AGENT_ERROR={LAST_AGENT_ERROR}", file=sys.stderr)
         return None
+    configured_groq_model = os.environ.get("GROQ_MODEL", "").strip()
+    if configured_groq_model == PREVIOUS_GROQ_MODEL:
+        print(
+            f"AI_AGENT_MODEL_MIGRATION=Groq; old={PREVIOUS_GROQ_MODEL}; "
+            f"new={DEFAULT_GROQ_MODEL}",
+            file=sys.stderr,
+        )
+        configured_groq_model = DEFAULT_GROQ_MODEL
     providers = [
         {
             "name": "NVIDIA",
@@ -294,7 +326,7 @@ def run_agent(prompt: str, required_tool: str | None = None) -> str | None:
             "url": os.environ.get(
                 "GROQ_API_URL", "https://api.groq.com/openai/v1/chat/completions"
             ).strip(),
-            "model": os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b").strip(),
+            "model": configured_groq_model or DEFAULT_GROQ_MODEL,
         },
     ]
     active_provider = 0
@@ -341,13 +373,6 @@ def run_agent(prompt: str, required_tool: str | None = None) -> str | None:
                     response.raise_for_status()
                     break
                 except requests.RequestException as exc:
-                    if isinstance(exc, requests.ReadTimeout):
-                        print(
-                            f"AI_AGENT_TIMEOUT=provider={provider['name']} "
-                            f"read_timeout={response_timeout}s; switching_provider_if_available=true",
-                            file=sys.stderr,
-                        )
-                        raise
                     status = getattr(getattr(exc, "response", None), "status_code", None)
                     retryable = (
                         isinstance(exc, (requests.ConnectionError, requests.Timeout))
@@ -356,16 +381,29 @@ def run_agent(prompt: str, required_tool: str | None = None) -> str | None:
                     if not retryable or attempt == PROVIDER_ATTEMPTS:
                         raise
                     delay = min(4, 2 ** (attempt - 1))
+                    if isinstance(exc, requests.ReadTimeout):
+                        print(
+                            f"AI_AGENT_TIMEOUT=provider={provider['name']} model={provider['model']} "
+                            f"read_timeout={response_timeout}s; retry={attempt}/{PROVIDER_ATTEMPTS - 1}",
+                            file=sys.stderr,
+                        )
                     print(
-                        f"AI_AGENT_RETRY=provider attempt={attempt}/{PROVIDER_ATTEMPTS} "
-                        f"delay={delay}s error={type(exc).__name__}",
+                        f"AI_AGENT_RETRY=provider={provider['name']} model={provider['model']} "
+                        f"attempt={attempt}/{PROVIDER_ATTEMPTS} delay={delay}s "
+                        f"error={type(exc).__name__} status={status or 'none'} "
+                        f"detail={_provider_error_detail(exc) or 'no response body'}",
                         file=sys.stderr,
                     )
                     time.sleep(delay)
             choice = response.json()["choices"][0]
             message = choice["message"]
         except (requests.RequestException, ValueError, KeyError, IndexError) as exc:
-            error = f"{type(exc).__name__}: {str(exc)[:400]}"
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            detail = _provider_error_detail(exc)
+            error = (
+                f"{type(exc).__name__}; status={status or 'none'}; "
+                f"detail={detail or str(exc)[:400]}"
+            )
             if active_provider == 0 and providers[1]["key"]:
                 active_provider = 1
                 empty_responses = 0
