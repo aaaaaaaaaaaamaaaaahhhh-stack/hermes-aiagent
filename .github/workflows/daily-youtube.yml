@@ -170,14 +170,25 @@ jobs:
             production/agnes_video.py
             scripts/daily_youtube.py
           )
-          dirty_files="$(gh codespace ssh --codespace "$CODESPACE_NAME" -- \
-            "cd /workspace && git status --porcelain -- ${files[*]}")"
-          if [[ -n "$dirty_files" ]]; then
-            echo "Refusing to overwrite locally changed daily uploader files:" >&2
-            printf '%s\n' "$dirty_files" >&2
-            exit 2
+          remote_has_git="$(gh codespace ssh --codespace "$CODESPACE_NAME" -- \
+            'command -v git >/dev/null 2>&1 && printf true || printf false')"
+          if [[ "$remote_has_git" == "true" ]]; then
+            dirty_files="$(gh codespace ssh --codespace "$CODESPACE_NAME" -- \
+              "cd /workspace && git status --porcelain -- ${files[*]}")"
+            if [[ -n "$dirty_files" ]]; then
+              echo "Refusing to overwrite locally changed daily uploader files:" >&2
+              printf '%s\n' "$dirty_files" >&2
+              exit 2
+            fi
+          else
+            echo "Warning: git is unavailable in /workspace; backing up synced files before replacement."
           fi
           for file in "${files[@]}"; do
+            if [[ "$remote_has_git" != "true" ]]; then
+              backup_path="/workspace/.sync-backup/${GITHUB_SHA}/$file"
+              gh codespace ssh --codespace "$CODESPACE_NAME" -- \
+                "if [ -f '/workspace/$file' ]; then mkdir -p \"\$(dirname '$backup_path')\" && cp '/workspace/$file' '$backup_path'; fi"
+            fi
             encoded="$(gh_api_json "/repos/${GITHUB_REPOSITORY}/contents/${file}?ref=${GITHUB_SHA}" | jq -r '.content // empty')"
             if [[ -z "$encoded" ]]; then
               echo "Unable to resolve repository file: $file" >&2
