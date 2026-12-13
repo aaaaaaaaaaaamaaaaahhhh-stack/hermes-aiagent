@@ -291,8 +291,8 @@ def run_daily() -> int:
             old_unknown = [key for key, value in state["days"].items()
                            if key != slot_key and value.get("status") in {"uploading", "uncertain"}]
             if old_unknown:
-                print("DAILY_UPLOAD=BLOCKED_UNCERTAIN prior_days=" + ",".join(old_unknown), file=sys.stderr)
-                return 3
+                print("DAILY_UPLOAD=WARNING_UNRESOLVED_PRIOR_DAYS=" + ",".join(old_unknown)
+                      + "; continuing with the current day", file=sys.stderr)
 
             baseline_ids = sorted({str(video["id"]) for video in remote if video.get("id")})
             current = LEDGER.reserve_run(day, run_id, baseline_ids, slot=slot)

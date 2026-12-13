@@ -385,11 +385,6 @@ class DailyUploadLedger:
         with self._locked(self.state_lock_path):
             data = self._load_unlocked()
             key = self.slot_key(day, slot)
-            for other_day, other in data["days"].items():
-                if other_day == key:
-                    continue
-                if other.get("status") in {"uploading", "uncertain"}:
-                    raise DailyUploadBlocked(f"unresolved upload from {other_day} blocks publishing")
             entry = data["days"].get(key)
             if entry and entry.get("status") == "succeeded":
                 raise DailyUploadBlocked(f"a confirmed upload already exists for {key}")
