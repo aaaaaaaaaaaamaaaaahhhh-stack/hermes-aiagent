@@ -1223,6 +1223,12 @@ End your response with STRATEGY_FILE={strategy_path}.
         return False
 
     # 4. Write the script and initialize the one canonical manifest.
+    try:
+        script_manifest_base = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        activity("production", "script_manifest_handoff", "FAILED", error=exc)
+        log(f"STAGE_FAILED=scriptwriting; canonical manifest was invalid before script stage: {exc}")
+        return False
     script_prompt = common + f"""
 STAGE 3 — SCRIPTWRITING
 Read {research_path} and {strategy_path}. Write the complete spoken narration to exactly:
@@ -1232,31 +1238,49 @@ two familiar examples, preserve factual caveats, and deliver the promised payoff
 spoken English, not an essay. Use purposeful commas and sentence breaks for natural breath
 pauses; avoid decorative ellipses and punctuation that could confuse narration alignment. Target
 16–22 spoken words and 9–11 seconds including pauses. The narration and finished video must be
-under 12 seconds. Use one concise example; do not pad or rush.
-Update the existing canonical manifest at exactly {manifest_path}. Preserve cycle_id,
-selected_topic, output, and all existing required keys. Add topic_evaluation copied from the
-selector result, viewer_relevance, script_path, hook, and retention (selected hook, candidates,
-reason, curiosity gap, payoff, replay potential). Keep clips empty until the storyboard stage,
-preserve the existing audio_plan object, set narration to {str(narration_path)!r}, music to null
-temporarily, and publishing_metadata to
-an empty object. Do not overwrite a prior cycle's artifacts. Do not generate audio, download
-footage, render, or create titles in this stage.
-SELECTOR RESULT:
-{json.dumps(selected_topic_result, ensure_ascii=False, indent=2)}
-End with SCRIPT_FILE={script_path} and PROJECT_MANIFEST={manifest_path}.
+under 12 seconds. Use one concise example; do not pad or rush. Write only the spoken narration
+to {script_path}. Do not edit {manifest_path} or any other cycle file. Do not generate audio,
+download footage, render, or create titles in this stage. End with SCRIPT_FILE={script_path}.
 """
-    if _run_cycle_stage("scriptwriting", script_prompt, [script_path, manifest_path]) is None:
+    if _run_cycle_stage("scriptwriting", script_prompt, [script_path]) is None:
         return False
     if not _enforce_script_word_limit(script_path, research_path, strategy_path):
         return False
 
-    # Enforce the cycle identity and selector decision before downstream work.
+    # Keep the manifest machine-authored; the script model only writes script.txt.
     try:
-        project = json.loads(manifest_path.read_text(encoding="utf-8"))
+        project = dict(script_manifest_base)
+        strategy = json.loads(strategy_path.read_text(encoding="utf-8"))
+        selected_hook = str(strategy.get("selected_hook") or "").strip()
+        hook_candidates = strategy.get("hook_candidates")
+        if not isinstance(hook_candidates, list):
+            hook_candidates = []
         project = _restore_canonical_manifest_fields(
             project, cycle_id=ACTIVE_ACTIVITY.cycle_id, selected_topic=selected_topic,
             script_path=script_path, narration_path=narration_path, output_path=output_path,
         )
+        project["topic_evaluation"] = selected_topic_result.get("topic_evaluation", {})
+        project["viewer_relevance"] = str(
+            strategy.get("viewer_relevance") or strategy.get("core_viewer_problem") or ""
+        )
+        project["hook"] = selected_hook
+        project["retention"] = {
+            "hook_format": str(strategy.get("selected_hook_format") or ""),
+            "hook": selected_hook,
+            "hook_candidates": hook_candidates,
+            "selected_hook_reason": str(strategy.get("selection_reason") or ""),
+            "curiosity_gap": str(
+                strategy.get("curiosity_gap") or strategy.get("one_sentence_promise") or ""
+            ),
+            "payoff": str(strategy.get("payoff") or ""),
+            "replay_potential": str(
+                strategy.get("replay_potential") or strategy.get("growth_hypothesis") or ""
+            ),
+        }
+        if not isinstance(project.get("clips"), list):
+            project["clips"] = []
+        if not isinstance(project.get("audio_plan"), dict):
+            raise ValueError("canonical manifest audio_plan must remain an object")
         atomic_json(manifest_path, project)
         if project.get("cycle_id") != ACTIVE_ACTIVITY.cycle_id:
             raise ValueError("script stage wrote the wrong cycle_id")
