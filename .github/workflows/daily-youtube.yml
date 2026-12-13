@@ -168,6 +168,7 @@ jobs:
             growth_workspace/scheduler.json
             research/daily_trend_manager.py
             production/agnes_video.py
+            production/storage_cleanup.py
             scripts/daily_youtube.py
           )
           remote_has_git="$(gh codespace ssh --codespace "$CODESPACE_NAME" -- \
