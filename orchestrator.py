@@ -1302,10 +1302,9 @@ GLOBAL EDITORIAL RULES:
 - Channel niche: everyday social psychology, human behaviour, relationships, social dynamics, communication, and practical social skills.
 - Audience: English-speaking young people ages 12–30. Use recognizable everyday situations and plain, engaging English.
 - The narration and finished video must be 12–15 seconds. Narration must never be shorter than 12 seconds.
-- Do not switch topic or broaden into unrelated general knowledge.
 - Never invent research findings, statistics, sources, experts, trends, or causal claims.
 - Keep each Short focused on one useful point, with no intro, padding, or extended transitions.
-- Hook from frame zero: immediate spoken line, visible action/reaction, and concise on-screen text. No intro, logo, greeting, or fade-in.
+- Hook from frame zero: immediate spoken line, visible action/reaction, emotion triggering like curious shock or happy or sad feeling , and concise on-screen text. No intro, logo, greeting, or fade-in.
 - Use purposeful visual changes, readable synchronized captions, and a clear payoff.
 - Do not run AI QC, content audits, hook audits, post-render reviews, approval scores, or audio validation.
 - Keep the same canonical manifest as the source of truth. Do not create a second project.json.
