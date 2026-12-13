@@ -169,6 +169,9 @@ jobs:
             growth_workspace/scheduler.json
             research/daily_trend_manager.py
             production/agnes_video.py
+            production/artifact_reuse.py
+            production/edge_tts_narration.py
+            production/narration_timeline.py
             production/storage_cleanup.py
             scripts/daily_youtube.py
           )
