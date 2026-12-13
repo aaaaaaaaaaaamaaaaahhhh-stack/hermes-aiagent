@@ -141,6 +141,7 @@ def _submit_video(headers: dict, prompt: str, sleep) -> dict:
 
 
 def _download_video(url: str, output_path: Path) -> None:
+    print(f"AGNES_DOWNLOAD_STARTED=destination={output_path}", flush=True)
     response = _download_response(url)
     temporary_path: str | None = None
     try:
@@ -157,6 +158,7 @@ def _download_video(url: str, output_path: Path) -> None:
             prefix=f".{output_path.name}.", suffix=".tmp", dir=output_path.parent
         )
         size = 0
+        last_progress_log = 0
         with os.fdopen(fd, "wb") as stream:
             for chunk in response.iter_content(chunk_size=1024 * 1024):
                 if not chunk:
@@ -165,10 +167,21 @@ def _download_video(url: str, output_path: Path) -> None:
                 if size > MAX_VIDEO_BYTES:
                     raise AgnesGenerationError("Agnes video exceeds the download size limit")
                 stream.write(chunk)
+                if size - last_progress_log >= 10 * 1024 * 1024:
+                    if content_length:
+                        percent = min(100.0, size * 100.0 / int(content_length))
+                        print(
+                            f"AGNES_DOWNLOAD_PROGRESS={size}/{content_length} bytes ({percent:.1f}%)",
+                            flush=True,
+                        )
+                    else:
+                        print(f"AGNES_DOWNLOAD_PROGRESS={size} bytes", flush=True)
+                    last_progress_log = size
         if size == 0:
             raise AgnesGenerationError("Agnes returned an empty video")
         os.replace(temporary_path, output_path)
         temporary_path = None
+        print(f"AGNES_DOWNLOAD_COMPLETE={size} bytes; path={output_path}", flush=True)
     except (OSError, ValueError, requests.RequestException) as exc:
         raise AgnesGenerationError(f"Agnes video download failed: {type(exc).__name__}") from exc
     finally:
@@ -191,10 +204,15 @@ def generate_video(prompt: str, output_path: str | Path, *,
         raise AgnesGenerationError("AGNES_API_KEY is not configured")
 
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    print(
+        f"AGNES_SUBMISSION_STARTED=model={MODEL}; duration=12s; size=720P; aspect_ratio=9:16",
+        flush=True,
+    )
     submission = _submit_video(headers, prompt, sleep)
     video_id = submission.get("video_id") or submission.get("id")
     if not isinstance(video_id, str) or not video_id.strip():
         raise AgnesGenerationError("Agnes submission returned no video ID")
+    print("AGNES_SUBMISSION_ACCEPTED=true; starting status polling", flush=True)
 
     result: dict | None = None
     for attempt in range(POLL_ATTEMPTS):
@@ -216,6 +234,7 @@ def generate_video(prompt: str, output_path: str | Path, *,
         if not isinstance(data, dict):
             raise AgnesGenerationError("Agnes returned an invalid status response")
         status = str(data.get("status", "")).strip().lower()
+        print(f"AGNES_POLL={attempt + 1}/{POLL_ATTEMPTS}; status={status or 'unknown'}", flush=True)
         if status in {"completed", "success", "succeeded"}:
             result = data
             break
@@ -228,6 +247,7 @@ def generate_video(prompt: str, output_path: str | Path, *,
     if not isinstance(video_url, str) or not video_url.strip():
         raise AgnesGenerationError("Agnes completion response contained no video URL")
     output_path = Path(output_path).resolve()
+    print("AGNES_GENERATION_COMPLETE=true; beginning video download", flush=True)
     try:
         _download_video(video_url, output_path)
     except AgnesGenerationError:
