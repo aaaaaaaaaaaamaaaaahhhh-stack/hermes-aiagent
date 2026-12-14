@@ -25,6 +25,7 @@ from daily_upload_ledger import (
     LOCAL_TIMEZONE,
     VALID_SLOTS,
 )
+from production.publish_slots import next_available_publish_slot
 
 YOUTUBE_DIR = ROOT / ".private" / "youtube"
 TOKEN = YOUTUBE_DIR / "token.json"
@@ -222,6 +223,48 @@ def _safe_line(line: str) -> str:
     return re.sub(r"(?i)Bearer\s+\S+", "Bearer [REDACTED]", line).rstrip("\n")
 
 
+def _reserve_open_slot(run_id: str, requested_slot: str, remote: list[dict[str, Any]]):
+    scheduler_config = json.loads(
+        (ROOT / "growth_workspace" / "scheduler.json").read_text(encoding="utf-8")
+    )
+    try:
+        upload_history = json.loads((YOUTUBE_DIR / "upload_history.json").read_text(
+            encoding="utf-8"))
+    except FileNotFoundError:
+        upload_history = {"files": {}}
+    if not isinstance(upload_history, dict) or not isinstance(upload_history.get("files", {}), dict):
+        raise ValueError("YouTube upload history is malformed; future slot selection is blocked")
+    local_records = list(upload_history["files"].values())
+    history_records = [*local_records, *remote]
+    after_publish_at = None
+    for retry in range(20):
+        state = LEDGER.snapshot()
+        selected = next_available_publish_slot(
+            scheduler_config, history_records, state.get("days", {}),
+            now=datetime.now(LOCAL_TIMEZONE), after_publish_at=after_publish_at,
+            requested_slot=requested_slot,
+        )
+        if selected is None:
+            raise DailyUploadBlocked("no configured future publishing slot is available")
+        day, slot = selected["day"], selected["slot"]
+        baseline_ids = sorted({str(video["id"]) for video in remote if video.get("id")})
+        try:
+            entry = LEDGER.reserve_run(day, run_id, baseline_ids, slot=slot)
+        except DailyUploadBlocked as exc:
+            if not any(message in str(exc) for message in (
+                    "reserved by another run", "not in a publishable state",
+                    "has an unresolved upload")):
+                raise
+            print(f"DAILY_UPLOAD_SLOT_RETRY={day}#{slot}; reason={exc}", flush=True)
+            after_publish_at = selected["publish_at"]
+            continue
+        if entry.get("status") == "succeeded":
+            after_publish_at = selected["publish_at"]
+            continue
+        return selected, state
+    raise DailyUploadBlocked("publishing slots kept closing during reservation; retry on next cycle")
+
+
 def run_daily() -> int:
     issues = _ready()
     if issues:
@@ -232,20 +275,16 @@ def run_daily() -> int:
     from youtube_scheduler import get_youtube, recent_channel_videos
 
     run_id = str(uuid.uuid4())
-    day = DailyUploadLedger.day_key()
-    slot = os.environ.get("HERMES_DAILY_UPLOAD_SLOT", "morning")
-    if slot not in VALID_SLOTS:
-        print(f"DAILY_UPLOAD_ERROR=unsupported publishing slot: {slot}", file=sys.stderr)
+    requested_slot = os.environ.get("HERMES_DAILY_UPLOAD_SLOT", "morning")
+    if requested_slot not in VALID_SLOTS:
+        print(f"DAILY_UPLOAD_ERROR=unsupported publishing slot: {requested_slot}", file=sys.stderr)
         return 2
+    day = DailyUploadLedger.day_key()
+    slot = requested_slot
     slot_key = DailyUploadLedger.slot_key(day, slot)
     try:
         with LEDGER.run_lock():
             health = LEDGER.recovery_status()
-            if not health["recovery_required"]:
-                current = LEDGER.entry(day, slot)
-                if current and current.get("status") == "succeeded":
-                    print(f"DAILY_UPLOAD=ALREADY_SUCCEEDED day={day} slot={slot} video_id={current['video_id']}")
-                    return 0
             youtube = get_youtube()
             try:
                 remote = recent_channel_videos(youtube)
@@ -277,32 +316,28 @@ def run_daily() -> int:
                     return 3
                 print(f"DAILY_LEDGER_RECOVERY=COMPLETED source={health['reason']}", flush=True)
             _reconcile(LEDGER, youtube, remote)
-            current = LEDGER.entry(day, slot)
-            uploaded_today = _uploads_on_slot(remote, day, slot)
-            if uploaded_today and (not current or current.get("status") != "succeeded"):
-                current = LEDGER.record_history_observation(day, uploaded_today, slot=slot)
-            if current and current.get("status") == "succeeded":
-                print(f"DAILY_UPLOAD=RECONCILED_SUCCESS day={day} slot={slot} video_id={current['video_id']}")
-                return 0
-            if current and current.get("status") == "uncertain":
-                print(f"DAILY_UPLOAD=BLOCKED_UNCERTAIN day={day} slot={slot}; manual reconciliation required", file=sys.stderr)
+            try:
+                selected, state = _reserve_open_slot(run_id, requested_slot, remote)
+            except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+                print(f"DAILY_UPLOAD_ERROR=slot selection failed: {type(exc).__name__}: {exc}",
+                      file=sys.stderr)
                 return 3
-            state = LEDGER.snapshot()
+            day, slot = selected["day"], selected["slot"]
+            slot_key = DailyUploadLedger.slot_key(day, slot)
+            if day != DailyUploadLedger.day_key() or slot != requested_slot:
+                print(f"DAILY_UPLOAD_SLOT_DEFERRED requested={requested_slot} "
+                      f"selected={day}#{slot} publish_at={selected['publish_at']}", flush=True)
             old_unknown = [key for key, value in state["days"].items()
                            if key != slot_key and value.get("status") in {"uploading", "uncertain"}]
             if old_unknown:
                 print("DAILY_UPLOAD=WARNING_UNRESOLVED_PRIOR_DAYS=" + ",".join(old_unknown)
                       + "; continuing with the current day", file=sys.stderr)
 
-            baseline_ids = sorted({str(video["id"]) for video in remote if video.get("id")})
-            current = LEDGER.reserve_run(day, run_id, baseline_ids, slot=slot)
-            if current.get("status") == "succeeded":
-                print(f"DAILY_UPLOAD=ALREADY_SUCCEEDED day={day} slot={slot} video_id={current['video_id']}")
-                return 0
             env = os.environ.copy()
             env["HERMES_DAILY_RUN_ID"] = run_id
             env["HERMES_DAILY_UPLOAD_DATE"] = day
             env["HERMES_DAILY_UPLOAD_SLOT"] = slot
+            env["HERMES_DAILY_PUBLISH_AT"] = selected["publish_at"]
             command = [sys.executable, str(ROOT / "orchestrator.py"), "--run"]
             print(f"DAILY_UPLOAD=PRODUCTION_STARTED day={day} slot={slot} entrypoint=orchestrator.py --run", flush=True)
             try:
@@ -312,24 +347,54 @@ def run_daily() -> int:
                 for line in (result.stdout or "").splitlines():
                     print(_safe_line(line), flush=True)
             except subprocess.TimeoutExpired:
-                entry = LEDGER.entry(day, slot) or {}
-                if entry.get("upload_attempt"):
-                    LEDGER.mark_uncertain(day, run_id, "production timed out after upload attempt began",
-                                          slot=slot)
+                run_entries = [
+                    (key, value) for key, value in LEDGER.snapshot().get("days", {}).items()
+                    if value.get("run_id") == run_id
+                ]
+                attempted = next(((key, value) for key, value in run_entries
+                                  if value.get("upload_attempt")), None)
+                if attempted:
+                    attempt_day, attempt_slot = DailyUploadLedger.split_slot_key(attempted[0])
+                    LEDGER.mark_uncertain(
+                        attempt_day, run_id, "production timed out after upload attempt began",
+                        slot=attempt_slot,
+                    )
                 else:
                     LEDGER.mark_failed_before_upload(day, run_id, "production timed out before upload began",
                                                      slot=slot)
                 print("DAILY_UPLOAD=FAILED; production timed out", file=sys.stderr)
                 return 1
 
-            entry = LEDGER.entry(day, slot) or {}
-            if entry.get("status") == "succeeded" and entry.get("video_id"):
-                print(f"DAILY_UPLOAD=SUCCEEDED day={day} slot={slot} video_id={entry['video_id']}", flush=True)
+            run_entries = [
+                (key, value) for key, value in LEDGER.snapshot().get("days", {}).items()
+                if value.get("run_id") == run_id
+            ]
+            succeeded = next(((key, value) for key, value in reversed(run_entries)
+                              if value.get("status") == "succeeded" and value.get("video_id")), None)
+            if succeeded:
+                succeeded_day, succeeded_slot = DailyUploadLedger.split_slot_key(succeeded[0])
+                if (succeeded_day, succeeded_slot) != (day, slot):
+                    original = LEDGER.entry(day, slot) or {}
+                    if (original.get("run_id") == run_id
+                            and original.get("status") == "in_progress"
+                            and not original.get("upload_attempt")):
+                        LEDGER.mark_failed_before_upload(
+                            day, run_id,
+                            f"slot reassigned to {succeeded_day}#{succeeded_slot}", slot=slot,
+                        )
+                entry = succeeded[1]
+                print(f"DAILY_UPLOAD=SUCCEEDED day={succeeded_day} slot={succeeded_slot} "
+                      f"video_id={entry['video_id']}", flush=True)
                 return 0
-            if entry.get("upload_attempt"):
-                LEDGER.mark_uncertain(day, run_id,
+            attempted = next(((key, value) for key, value in run_entries
+                              if value.get("upload_attempt")), None)
+            if attempted:
+                attempt_day, attempt_slot = DailyUploadLedger.split_slot_key(attempted[0])
+                LEDGER.mark_uncertain(
+                    attempt_day, run_id,
                     "production ended without a locally confirmed successful scheduler result",
-                    slot=slot)
+                    slot=attempt_slot,
+                )
                 print("DAILY_UPLOAD=UNCERTAIN; automatic retry blocked", file=sys.stderr)
                 return 3
             LEDGER.mark_failed_before_upload(day, run_id,

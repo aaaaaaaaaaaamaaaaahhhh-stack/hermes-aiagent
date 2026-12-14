@@ -123,6 +123,21 @@ def probe_duration(path):
     return float(result.stdout.strip())
 
 
+def extract_agnes_audio(video_path, output_path):
+    """Extract Agnes's native dialogue/scene sound for the final mixed soundtrack."""
+    probe_result = run([
+        "ffprobe", "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "stream=index", "-of", "json", str(video_path),
+    ])
+    if not json.loads(probe_result.stdout).get("streams"):
+        raise ValueError("Agnes video has no original audio track to preserve")
+    run([
+        "ffmpeg", "-y", "-i", str(video_path), "-map", "0:a:0", "-vn",
+        "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", str(output_path),
+    ])
+    return Path(output_path)
+
+
 def validate_clip(path):
     path = Path(path)
 
@@ -584,6 +599,17 @@ def _edit_once(project_file):
 
     with tempfile.TemporaryDirectory(dir=project_file.parent, prefix=".render_") as temp:
         temp = Path(temp)
+        agnes_audio_path = None
+        agnes_audio_duration_s = None
+        if narration_offset > 0:
+            agnes_audio_path = extract_agnes_audio(
+                opening["path"], temp / "agnes_original_audio.wav",
+            )
+            agnes_audio_duration_s = float(opening["duration"])
+            safe_print(
+                f"AGNES_SOURCE_AUDIO_PRESERVED=true; duration_s={agnes_audio_duration_s:.3f}",
+                flush=True,
+            )
 
         scene_files = []
         transitions = []
@@ -632,6 +658,8 @@ def _edit_once(project_file):
             output_duration, resolved_audio["sfx_events"],
             music_volume=resolved_audio["music_volume"],
             narration_offset_s=narration_offset,
+            agnes_audio_path=agnes_audio_path,
+            agnes_audio_duration_s=agnes_audio_duration_s,
         )
         data["audio_plan"] = {**(data.get("audio_plan") or {}), **resolved_audio}
         safe_print(f"MUSIC_SELECTED={resolved_audio['music_path']}", flush=True)

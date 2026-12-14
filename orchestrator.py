@@ -25,6 +25,8 @@ from activity_monitor import (
     safe_text,
 )
 from cycle_recovery import CycleRecovery, atomic_json, sha256_file
+from daily_upload_ledger import DailyUploadLedger
+from production.publish_slots import next_available_publish_slot, slot_for_publish_at
 from publishing_metadata import metadata_defects
 from production.footage_manager import ffprobe as probe_footage
 from production.storage_cleanup import cleanup_old_storage
@@ -269,27 +271,9 @@ def run_hermes(prompt, *, required_tool=None):
     activity("agent", "execution", "SUCCESS", {"response_chars": len(output)})
     return safe_text(output, 1_000_000)
 
-def next_available_publish_time():
-    """Choose the next unoccupied configured UK-local publishing slot."""
+def next_available_publish_time(after_publish_at=None):
+    """Choose the next history- and ledger-available UK-local publishing slot."""
     config = json.loads(SCHEDULER_CONFIG.read_text(encoding="utf-8"))
-    if not isinstance(config, dict):
-        raise ValueError("scheduler configuration must be an object")
-    zone = ZoneInfo(str(config.get("timezone", "Europe/London")))
-    slot_values = config.get("publish_times_local", ["09:00", "18:00"])
-    if not isinstance(slot_values, list) or not slot_values:
-        raise ValueError("scheduler publish_times_local must contain at least one slot")
-    slot_times = sorted({
-        datetime.strptime(str(value), "%H:%M").time() for value in slot_values
-    })
-    if len(slot_times) != len(slot_values):
-        raise ValueError("scheduler publish_times_local contains duplicate slots")
-    target_per_day = int(config.get("target_uploads_per_day", len(slot_times)))
-    if target_per_day < 1:
-        raise ValueError("scheduler target_uploads_per_day must be positive")
-    minimum_gap = float(config.get("minimum_publish_gap_hours", 0))
-    if minimum_gap < 0:
-        raise ValueError("scheduler minimum_publish_gap_hours cannot be negative")
-
     try:
         history = json.loads(UPLOAD_HISTORY.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -297,38 +281,20 @@ def next_available_publish_time():
     if not isinstance(history, dict) or not isinstance(history.get("files", {}), dict):
         raise ValueError("YouTube upload history is malformed; publishing is blocked")
 
-    occupied: list[datetime] = []
-    for record in history.get("files", {}).values():
-        if not isinstance(record, dict):
-            raise ValueError("YouTube upload history contains a malformed publishing record")
-        if record.get("status") in {"failed", "cancelled", "deleted"}:
-            continue
-        publish_at = record.get("publish_at")
-        if not publish_at:
-            continue
-        scheduled = datetime.fromisoformat(str(publish_at).replace("Z", "+00:00"))
-        if scheduled.tzinfo is None:
-            raise ValueError("YouTube upload history contains a timezone-free publish time")
-        occupied.append(scheduled.astimezone(zone))
-
-    now = datetime.now(zone)
-    earliest = now + timedelta(minutes=30)
-    for offset in range(366):
-        candidate_date = now.date() + timedelta(days=offset)
-        occupied_today = [item for item in occupied if item.date() == candidate_date]
-        if len(occupied_today) >= target_per_day:
-            continue
-        for slot in slot_times:
-            candidate = datetime.combine(candidate_date, slot, tzinfo=zone)
-            if candidate <= earliest:
-                continue
-            if any(
-                abs((candidate - item).total_seconds()) < minimum_gap * 3600
-                for item in occupied
-            ):
-                continue
-            return candidate.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-    raise RuntimeError("no open publishing slot found in the next 366 days")
+    ledger = DailyUploadLedger(BASE_DIR)
+    has_ledger_files = any(path.exists() for path in (
+        ledger.path, ledger.backup_path, ledger.marker_path,
+    ))
+    ledger_days = ledger.validate_read_only().get("days", {}) if has_ledger_files else {}
+    selected = next_available_publish_slot(
+        config, list(history["files"].values()), ledger_days,
+        after_publish_at=after_publish_at,
+        requested_slot=os.environ.get("HERMES_DAILY_UPLOAD_SLOT"),
+        owner_run_id=os.environ.get("HERMES_DAILY_RUN_ID"),
+    )
+    if not selected:
+        raise RuntimeError("no open publishing slot found in the next 366 days")
+    return selected["publish_at"]
 
 
 def get_scheduled_buffer_count():
@@ -834,6 +800,7 @@ def _generate_cycle_narration(script_path, narration_path, strategy_path):
                 min(MAX_NARRATION_WORDS - 1,
                     math.floor(current_words * 14.0 / duration)),
             )
+            minimum_words = None
             correction_instruction = (
                 f"Condense the script to no more than {target_words} spoken words while "
                 "preserving the key fact, caveat, and payoff."
@@ -885,31 +852,33 @@ EXCLUSIONS.
 STYLE AND PALETTE: premium original stylized 3D animation, cinematic composition, dramatic dark
 navy/charcoal background with controlled warm accent colors and soft rim light. Keep faces, gestures,
 and key props clearly visible against the dark background; never make the scene muddy or unreadable.
+Make the animated look unmistakable: visibly stylized 3D characters and environments, expressive
+animation, polished cinematic shading, never live action, photorealistic, or documentary footage.
 Use expressive believable characters, specific wardrobe and props, tactile materials, natural acting,
 and physically coherent motion. Maintain the same characters and location for the full clip.
 
-CONTINUOUS 12-SECOND ACTION: open in a clear third-person observer view of a specific recognizable
-real-life example from the script unfolding naturally between characters. Keep the camera outside
-the scene so the viewer sees the interaction; do not use a character's first-person POV. When the
-example reaches the psychological point that needs explaining, smoothly move the camera directly
-around to a front-facing medium close-up of one character, without a cut. The character looks into
-the lens and begins silently teaching the viewer, using natural facial expression, clear hand
-gestures, and a simple faithful visual metaphor. Frame it as direct address, like a teacher explaining
-what “you” can notice, while keeping the camera perspective external. Progress in script order and
-land on the payoff by 12 seconds. Allocate time realistically; do not cram every script sentence into
-visual action. Provide concise time ranges totaling exactly 12 seconds, with the third-person opening,
-motivated camera shift, and front-facing explanation clearly timed in one continuous take.
+CONTINUOUS 12-SECOND ACTION: begin with a third-person observer view of two friends in a real-life
+conversation related to the script. Let the characters speak a brief, natural exchange with audible
+original Agnes voices and matching facial animation. One character then starts explaining the
+psychological point aloud while still in the interaction. Only after that explanation has audibly
+begun, smoothly move the camera around to a front-facing medium close-up of that explainer, without
+a cut. The character looks into the lens and continues speaking directly to the viewer like a teacher,
+with clear gestures and a faithful visual metaphor. Give the explainer a concise line that naturally
+leads into further explanation after the clip; do not rush or try to speak the full script in 12
+seconds. Provide concise time ranges totaling exactly 12 seconds: conversation first, explanation
+begins, camera shift after speech starts, then front-facing direct-to-viewer explanation.
 
-CAMERA AND LIGHT: state the third-person opening composition, the smooth camera move that brings
-the lens directly in front of the explaining character, the front-facing direct-to-viewer framing,
-lens/depth impression, key/fill/rim lighting, contrast, and central vertical safe-area readability.
-The move must feel continuous, not a cut or switch into first-person POV. Avoid frantic motion and
-sudden reframing.
+CAMERA AND LIGHT: state the third-person composition for the opening dialogue, then the smooth move
+to a front-facing direct-to-viewer shot of the character after the explanation has started. Keep the
+camera perspective external; the character addresses the lens without turning the scene into first-
+person POV. Include lens/depth impression, key/fill/rim lighting, contrast, and central vertical
+safe-area readability. The move is continuous, not a cut. Avoid frantic motion or sudden reframing.
 
-EXCLUSIONS: visuals only. Agnes must generate no audio, speech, dialogue, narration, sound effects,
-music, captions, text, letters, logos, or watermarks. The project adds a separate voice-over and
-background music after video generation; strip any source-video audio during editing. Never put
-voice-over into or over a sound track from Agnes. Return only the finished prompt, under 350 words.
+EXCLUSIONS: no captions, text, letters, logos, watermarks, background score, or external voice-over.
+Generate only the characters' brief in-scene dialogue and natural matching scene sound; preserve
+Agnes's original audio in the final video. The canonical narration and music are added after the
+Agnes clip ends. Keep speech concise so the later narration can continue the explanation without
+overlapping the Agnes audio. Return only the finished prompt, under 350 words.
 Save it at exactly {prompt_path}; do not edit the manifest or generate video in this prompt stage.
 End with AGNES_PROMPT_FILE={prompt_path}.
 """
@@ -947,8 +916,9 @@ The preceding Hermes stage created the structured prompt from the complete scrip
 
 Invoke the agnes_video_generator tool exactly once with that complete prompt unchanged and
 output_path exactly {generated_video_path}. The clip must be a cohesive vertical 9:16 animated
-visual story lasting 12 seconds, with no generated speech, captions, music, or text. Do not call
-another video service, generate or edit a substitute clip, or modify any other cycle files. Wait
+visual story lasting about 12 seconds. Include the requested original character dialogue and scene
+sound in its audio track; do not add a narrator, captions, background score, or on-screen text. Do not
+call another video service, generate or edit a substitute clip, or modify any other cycle files. Wait
 for the tool result and report its video_path. End with AGNES_VIDEO_FILE={generated_video_path}.
 """
         result = run_hermes(generation_request, required_tool="agnes_video_generator")
@@ -963,12 +933,21 @@ for the tool result and report its video_path. End with AGNES_VIDEO_FILE={genera
             raise AgnesGenerationError(
                 "Agnes video duration or portrait-resolution validation failed"
             )
+        audio_probe = subprocess.run([
+            "ffprobe", "-v", "error", "-select_streams", "a:0",
+            "-show_entries", "stream=index", "-of", "json", str(generated_video_path),
+        ], cwd=BASE_DIR, capture_output=True, text=True, check=False, timeout=30)
+        if (audio_probe.returncode != 0
+                or not json.loads(audio_probe.stdout or "{}").get("streams")):
+            raise AgnesGenerationError("Agnes output has no original dialogue/audio track")
         if duration < 12.0:
             normalized_video_path = manifest_path.parent / "agnes_source_12s.mp4"
             normalize_result = subprocess.run([
                 "ffmpeg", "-y", "-i", str(generated_video_path),
+                "-map", "0:v:0", "-map", "0:a?",
                 "-vf", f"tpad=stop_mode=clone:stop_duration={12.0 - duration:.3f}",
-                "-an", "-t", "12", "-c:v", "libx264", "-preset", "veryfast",
+                "-t", "12", "-c:v", "libx264", "-preset", "veryfast",
+                "-c:a", "aac", "-b:a", "192k",
                 "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
                 str(normalized_video_path),
             ], cwd=BASE_DIR, capture_output=True, text=True, check=False, timeout=180)
@@ -981,7 +960,7 @@ for the tool result and report its video_path. End with AGNES_VIDEO_FILE={genera
             duration, width, height, orientation = probe_footage(generated_video_path)
             if duration < 11.98:
                 raise AgnesGenerationError("normalized Agnes output is shorter than 12 seconds")
-        agnes_segment_duration = 12.0
+        agnes_segment_duration = duration
         clips = [{
             "path": str(generated_video_path.resolve()),
             "duration": agnes_segment_duration,
@@ -1013,6 +992,7 @@ for the tool result and report its video_path. End with AGNES_VIDEO_FILE={genera
             "source_video": str(generated_video_path.resolve()),
             "source_duration_s": duration,
             "agnes_segment_duration_s": agnes_segment_duration,
+            "native_audio_preserved": True,
         }
         atomic_json(manifest_path, project)
     except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
@@ -1052,7 +1032,7 @@ def _append_agnes_pexels_tail(*, selected_topic, script_path, narration_timings_
         if (visual.get("provider") != "Agnes AI" or not isinstance(clips, list)
                 or not clips or clips[0].get("visual_role") != "generated_short_story"):
             return True
-        agnes_duration = min(float(visual.get("agnes_segment_duration_s") or 12.0), 12.0)
+        agnes_duration = float(visual.get("agnes_segment_duration_s") or 12.0)
         script = Path(script_path).read_text(encoding="utf-8").strip()
         token_matches = list(re.finditer(r"[\w]+(?:['’][\w]+)*", script, flags=re.UNICODE))
         timing_data = json.loads(Path(narration_timings_path).read_text(encoding="utf-8"))
@@ -1746,7 +1726,7 @@ METADATA_FILE={metadata_stage_path}.
     }, source="cycle output path and upload request")
 
     # 10. Attempt scheduling after recording metadata validation; keep artifact safeguards intact.
-    publish_at = next_available_publish_time()
+    publish_at = os.environ.get("HERMES_DAILY_PUBLISH_AT") or next_available_publish_time()
     tags = ",".join(str(tag) for tag in metadata.get("tags", []))
     if not publish_at:
         publish_at = (datetime.now(timezone.utc) + timedelta(days=1)).replace(
@@ -1755,22 +1735,60 @@ METADATA_FILE={metadata_stage_path}.
     publish_command = [sys.executable, str(BASE_DIR / "publish_youtube.py"), str(output_path),
                        str(metadata["title"]), publish_at, str(metadata["description"]),
                        tags, str(manifest_path)]
-    activity("publishing", "schedule_attempt", "STARTED", {
-        "publish_at": publish_at, "manifest": str(manifest_path),
-        "artifact_sha256": media_details["artifact_sha256"],
-    })
     publish_env = _canonical_publish_environment(manifest_path, ACTIVE_ACTIVITY.cycle_id)
-    publish_result = subprocess.run(publish_command, cwd=BASE_DIR, env=publish_env,
-                                    capture_output=True, text=True, check=False, timeout=900)
-    if publish_result.stdout:
-        for line in publish_result.stdout.splitlines():
-            log(line)
-    if publish_result.stderr:
-        log(publish_result.stderr.strip()[-1200:])
-    video_id_match = re.search(r"(?im)^VIDEO_ID\s*[:=]\s*([A-Za-z0-9_-]{11})\s*$", publish_result.stdout or "")
-    if not video_id_match:
-        activity("publishing", "schedule_attempt", "FAILED", {"exit_code": publish_result.returncode},
-                 error="shared scheduler did not return a YouTube video ID")
+    video_id_match = None
+    publish_result = None
+    for slot_retry in range(20):
+        target_slot = slot_for_publish_at(
+            publish_at, json.loads(SCHEDULER_CONFIG.read_text(encoding="utf-8")),
+        )
+        log(f"PUBLISH_SLOT_SELECTED={target_slot['day']}#{target_slot['slot']} "
+            f"local_time={target_slot['local_time']} publish_at={publish_at}")
+        publish_env["HERMES_DAILY_UPLOAD_DATE"] = target_slot["day"]
+        publish_env["HERMES_DAILY_UPLOAD_SLOT"] = target_slot["slot"]
+        publish_env["HERMES_DAILY_PUBLISH_AT"] = publish_at
+        publish_command[4] = publish_at
+        activity("publishing", "schedule_attempt", "STARTED", {
+            "publish_at": publish_at, "slot": target_slot["slot"],
+            "manifest": str(manifest_path),
+            "artifact_sha256": media_details["artifact_sha256"],
+            "slot_retry": slot_retry,
+        })
+        publish_result = subprocess.run(
+            publish_command, cwd=BASE_DIR, env=publish_env,
+            capture_output=True, text=True, check=False, timeout=900,
+        )
+        if publish_result.stdout:
+            for line in publish_result.stdout.splitlines():
+                log(line)
+        if publish_result.stderr:
+            log(publish_result.stderr.strip()[-1200:])
+        video_id_match = re.search(
+            r"(?im)^VIDEO_ID\s*[:=]\s*([A-Za-z0-9_-]{11})\s*$",
+            publish_result.stdout or "",
+        )
+        if video_id_match:
+            break
+        detail = (publish_result.stdout or "") + "\n" + (publish_result.stderr or "")
+        slot_closed = (
+            "reserved by another run" in detail
+            or "a confirmed upload already exists for" in detail
+            or "is not in a publishable state" in detail
+        )
+        if slot_closed and slot_retry < 19:
+            next_time = next_available_publish_time(after_publish_at=publish_at)
+            activity("publishing", "schedule_slot_deferred", "WARNING", {
+                "previous_publish_at": publish_at,
+                "next_publish_at": next_time,
+                "retry": slot_retry + 1,
+            }, error="selected publishing slot closed before reservation")
+            log(f"PUBLISH_SLOT_DEFERRED={publish_at}->{next_time}; retrying preserved render")
+            publish_at = next_time
+            continue
+        activity("publishing", "schedule_attempt", "FAILED", {
+            "exit_code": publish_result.returncode,
+            "slot_retry": slot_retry,
+        }, error="shared scheduler did not return a YouTube video ID")
         log("CYCLE_STATUS=UPLOAD_FAILED; scheduler did not confirm a video ID.")
         return False
     video_id = video_id_match.group(1)
@@ -1944,7 +1962,7 @@ def _resume_cycle(cycle_id, *, authorize_publish=False, publish_at=None):
             context.finalize("SUCCESS", details={"published": True, "video_id": prior_publish["video_id"]})
             return 0
         if not publish_at:
-            publish_at = next_available_publish_time()
+            publish_at = os.environ.get("HERMES_DAILY_PUBLISH_AT") or next_available_publish_time()
         if not publish_at:
             publish_at = (datetime.now(timezone.utc) + timedelta(days=1)).replace(
                 microsecond=0
@@ -1986,12 +2004,43 @@ def _resume_cycle(cycle_id, *, authorize_publish=False, publish_at=None):
         publish_env = _canonical_publish_environment(
             manifest_path, cycle_id, context.child_environment()
         )
-        result = subprocess.run(command, cwd=BASE_DIR, env=publish_env,
-                                capture_output=True, text=True, check=False)
-        print(result.stdout, end="")
-        if result.stderr:
-            print(result.stderr, file=sys.stderr, end="")
-        match = re.search(r"(?im)^VIDEO_ID\s*[:=]\s*([A-Za-z0-9_-]{11})\s*$", result.stdout)
+        match = None
+        result = None
+        for slot_retry in range(20):
+            target_slot = slot_for_publish_at(
+                publish_at, json.loads(SCHEDULER_CONFIG.read_text(encoding="utf-8")),
+            )
+            command[4] = publish_at
+            publish_env["HERMES_DAILY_UPLOAD_DATE"] = target_slot["day"]
+            publish_env["HERMES_DAILY_UPLOAD_SLOT"] = target_slot["slot"]
+            publish_env["HERMES_DAILY_PUBLISH_AT"] = publish_at
+            attempt["publish_at"] = publish_at
+            atomic_json(recovery.publish_path, attempt)
+            result = subprocess.run(command, cwd=BASE_DIR, env=publish_env,
+                                    capture_output=True, text=True, check=False)
+            print(result.stdout, end="")
+            if result.stderr:
+                print(result.stderr, file=sys.stderr, end="")
+            match = re.search(
+                r"(?im)^VIDEO_ID\s*[:=]\s*([A-Za-z0-9_-]{11})\s*$", result.stdout or "",
+            )
+            if match:
+                break
+            detail = (result.stdout or "") + "\n" + (result.stderr or "")
+            if (slot_retry < 19 and ("reserved by another run" in detail
+                                     or "a confirmed upload already exists for" in detail
+                                     or "is not in a publishable state" in detail)):
+                next_time = next_available_publish_time(after_publish_at=publish_at)
+                context.emit("publishing", "schedule_slot_deferred", "WARNING", {
+                    "previous_publish_at": publish_at,
+                    "next_publish_at": next_time,
+                    "retry": slot_retry + 1,
+                }, error="selected publishing slot closed before reservation")
+                print(f"PUBLISH_SLOT_DEFERRED={publish_at}->{next_time}; retrying preserved render",
+                      flush=True)
+                publish_at = next_time
+                continue
+            break
         if match:
             attempt.update({"status": "scheduled", "video_id": match.group(1),
                             "finished_at": datetime.now().astimezone().isoformat()})
@@ -2007,7 +2056,7 @@ def _resume_cycle(cycle_id, *, authorize_publish=False, publish_at=None):
             context.finalize("SUCCESS", details={"published": True, "video_id": match.group(1)})
             return 0
         attempt.update({"status": "unknown",
-                        "return_code": result.returncode,
+                        "return_code": result.returncode if result else None,
                         "finished_at": datetime.now().astimezone().isoformat()})
         try:
             atomic_json(recovery.publish_path, attempt)

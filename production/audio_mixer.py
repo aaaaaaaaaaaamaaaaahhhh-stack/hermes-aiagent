@@ -238,7 +238,9 @@ def _signed(value: Any, default: float = 0.0) -> float:
 
 def build_filter_graph(duration: float, music_volume: float, sfx_events: list[dict[str, Any]],
                        config: dict[str, Any] | None = None,
-                       narration_offset_s: float = 0.0) -> tuple[list[str], list[str]]:
+                       narration_offset_s: float = 0.0,
+                       agnes_audio_path: str | Path | None = None,
+                       agnes_audio_duration_s: float | None = None) -> tuple[list[str], list[str]]:
     """Return FFmpeg input arguments and filter_complex graph for component tests."""
     config = config or _config()
     duck = config.get("ducking", {})
@@ -249,6 +251,10 @@ def build_filter_graph(duration: float, music_volume: float, sfx_events: list[di
     master = config.get("master", {})
     narration_offset_s = max(0.0, float(narration_offset_s))
     inputs = ["-i", "{narration}", "-stream_loop", "-1", "-i", "{music}"]
+    has_agnes_audio = agnes_audio_path is not None
+    if has_agnes_audio:
+        inputs += ["-i", "{agnes_audio}"]
+    sfx_stream_start = 4 if has_agnes_audio else 3
     narration_splits = 2 + len(sfx_events)
     narration_labels = "".join(f"[narr_sfx{index}]" for index in range(len(sfx_events)))
     filters = [
@@ -260,6 +266,21 @@ def build_filter_graph(duration: float, music_volume: float, sfx_events: list[di
         f"asetpts=N/SR/TB,{f'adelay={int(round(narration_offset_s * 1000))}:all=1,' if narration_offset_s else ''}"
         f"volume=1,asplit={narration_splits}[narr_sc][narr_mix]{narration_labels};"
     ]
+    sidechain_label = "narr_sc"
+    mix_inputs = ["narr_mix"]
+    if has_agnes_audio:
+        agnes_duration = min(
+            duration,
+            _num(agnes_audio_duration_s, duration),
+        )
+        filters.append(
+            f"[3:a]aresample={int(master.get('sample_rate', 48000))},"
+            f"atrim=duration={agnes_duration:.6f},asetpts=PTS-STARTPTS,volume=1,"
+            "asplit=2[agnes_mix][agnes_sc];"
+            "[agnes_sc][narr_sc]amix=inputs=2:duration=longest:normalize=0[sidechain];"
+        )
+        sidechain_label = "sidechain"
+        mix_inputs.append("agnes_mix")
     fade_in = min(_num(fades.get("music_in_seconds"), 0.8), duration / 2)
     fade_out = min(_num(fades.get("music_out_seconds"), 1.6), duration / 2)
     fade_start = max(0.0, duration - fade_out)
@@ -269,13 +290,13 @@ def build_filter_graph(duration: float, music_volume: float, sfx_events: list[di
         f"[2:a]volume={volume},aresample={int(master.get('sample_rate', 48000))},"
         f"atrim=duration={duration:.6f},asetpts=N/SR/TB,"
         f"afade=t=in:st=0:d={fade_in:.3f},afade=t=out:st={fade_start:.6f}:d={fade_out:.3f}[music];"
-        f"[music][narr_sc]sidechaincompress=threshold={_num(duck.get('threshold'), 0.035)}:"
+        f"[music][{sidechain_label}]sidechaincompress=threshold={_num(duck.get('threshold'), 0.035)}:"
         f"ratio={max(1.0, _num(duck.get('ratio'), 8))}:attack={_num(duck.get('attack_ms'), 18)}:"
         f"release={_num(duck.get('release_ms'), 420)}:makeup={_num(duck.get('makeup'), 1)}:mix={duck_mix}[ducked];"
     )
-    mix_inputs = ["narr_mix", "ducked"]
+    mix_inputs.append("ducked")
     for index, event in enumerate(sfx_events):
-        stream = index + 3
+        stream = index + sfx_stream_start
         label = f"sfx{index}"
         start = min(duration, _num(event.get("start_s")) + narration_offset_s)
         event_duration = min(_num(event.get("duration_s"), 0.5), max(0.05, duration - start))
@@ -316,12 +337,18 @@ def build_filter_graph(duration: float, music_volume: float, sfx_events: list[di
 def mix_video(video: str | Path, narration: str | Path, music: str | Path,
               output: str | Path, duration: float, sfx_events: list[dict[str, Any]] | None = None,
               *, music_volume: float | None = None, config: dict[str, Any] | None = None,
-              narration_offset_s: float = 0.0) -> Path:
+              narration_offset_s: float = 0.0,
+              agnes_audio_path: str | Path | None = None,
+              agnes_audio_duration_s: float | None = None) -> Path:
     config = config or _config()
     video, narration, music, output = map(Path, (video, narration, music, output))
     for path, label in ((video, "video"), (narration, "narration"), (music, "mandatory music")):
         if not path.is_file():
             raise FileNotFoundError(f"{label} file is missing: {path}")
+    if agnes_audio_path is not None:
+        agnes_audio_path = Path(agnes_audio_path)
+        if not agnes_audio_path.is_file():
+            raise FileNotFoundError(f"Agnes original audio file is missing: {agnes_audio_path}")
     if duration <= 0:
         raise ValueError("narration duration must be positive")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -330,11 +357,19 @@ def mix_video(video: str | Path, narration: str | Path, music: str | Path,
     dynamic_inputs, filters = build_filter_graph(
         duration, music_volume, sfx_events or [], config,
         narration_offset_s=narration_offset_s,
+        agnes_audio_path=agnes_audio_path,
+        agnes_audio_duration_s=agnes_audio_duration_s,
     )
     inputs = ["-i", str(video)]
     for index in range(0, len(dynamic_inputs), 2):
         option, value = dynamic_inputs[index:index + 2]
-        inputs += [option, str(narration) if value == "{narration}" else str(music) if value == "{music}" else value]
+        if value == "{narration}":
+            value = str(narration)
+        elif value == "{music}":
+            value = str(music)
+        elif value == "{agnes_audio}":
+            value = str(agnes_audio_path)
+        inputs += [option, value]
     graph = "".join(filters)
     master = config.get("master", {})
     command = ["ffmpeg", "-y", *inputs, "-filter_complex", graph,

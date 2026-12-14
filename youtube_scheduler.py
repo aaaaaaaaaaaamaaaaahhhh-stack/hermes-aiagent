@@ -22,6 +22,7 @@ BASE = Path(__file__).resolve().parent / ".private" / "youtube"
 PROJECT_BASE = Path(__file__).resolve().parent
 if str(PROJECT_BASE) not in sys.path:
     sys.path.insert(0, str(PROJECT_BASE))
+from production.publish_slots import slot_for_publish_at
 
 TOKEN = BASE / "token.json"
 SCOPES = ["https://www.googleapis.com/auth/youtube"]
@@ -151,6 +152,10 @@ def schedule_video(
                          else datetime.fromisoformat(str(publish_at).replace("Z", "+00:00")))
     if parsed_publish_at.tzinfo is None:
         raise ValueError("publish_at must include a timezone")
+    scheduler_config = json.loads(
+        (PROJECT_BASE / "growth_workspace" / "scheduler.json").read_text(encoding="utf-8")
+    )
+    publish_slot = slot_for_publish_at(parsed_publish_at, scheduler_config)
 
     youtube = get_youtube()
 
@@ -190,8 +195,12 @@ def schedule_video(
     )
     digest = file_sha256(video_path)
     run_id = os.environ.get("HERMES_DAILY_RUN_ID") or f"direct-{uuid.uuid4()}"
-    day = os.environ.get("HERMES_DAILY_UPLOAD_DATE") or DailyUploadLedger.day_key()
-    slot = os.environ.get("HERMES_DAILY_UPLOAD_SLOT", "morning")
+    day = os.environ.get("HERMES_DAILY_UPLOAD_DATE") or publish_slot["day"]
+    slot = os.environ.get("HERMES_DAILY_UPLOAD_SLOT") or publish_slot["slot"]
+    if day != publish_slot["day"] or slot != publish_slot["slot"]:
+        raise DailyLedgerError(
+            "reserved upload date/slot does not match the requested YouTube publish time"
+        )
     try:
         datetime.strptime(day, "%Y-%m-%d")
     except ValueError as exc:
