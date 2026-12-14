@@ -406,10 +406,11 @@ def render_scene(clip, output):
         duration = source_duration
     duration = float(duration)
 
-    if duration < MIN_SCENE_SECONDS:
+    minimum_duration = 0.05 if clip.get("allow_short_scene") else MIN_SCENE_SECONDS
+    if duration < minimum_duration:
         raise ValueError(
             f"Scene {clip.get('scene', src.name)!r} is {duration:.2f}s; "
-            f"every scene must be at least {MIN_SCENE_SECONDS:.0f}s"
+            f"minimum is {minimum_duration:.2f}s"
         )
     if duration > source_duration + 0.05:
         raise ValueError(
@@ -585,10 +586,11 @@ def _edit_once(project_file):
 
             render_scene(clip, scene_file)
             rendered_duration = probe_duration(scene_file)
-            if rendered_duration < MIN_SCENE_SECONDS:
+            minimum_rendered_duration = 0.05 if clip.get("allow_short_scene") else MIN_SCENE_SECONDS
+            if rendered_duration + 0.01 < minimum_rendered_duration:
                 raise ValueError(
                     f"Rendered scene {i + 1} is only {rendered_duration:.2f}s; "
-                    f"minimum is {MIN_SCENE_SECONDS:.0f}s"
+                    f"minimum is {minimum_rendered_duration:.2f}s"
                 )
 
             scene_files.append(scene_file)

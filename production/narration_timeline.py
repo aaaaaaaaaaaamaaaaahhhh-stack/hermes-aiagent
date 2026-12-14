@@ -149,6 +149,10 @@ def build_timeline(script: str, clips: list[dict], boundaries: list[dict],
     for index, (start_word, end_word) in enumerate(clip_ranges):
         start_s = 0.0 if index == 0 else cut_time(start_word)
         end_s = duration if index == len(clip_ranges) - 1 else cut_time(end_word)
+        if clips[index].get("timeline_start_s") is not None:
+            start_s = float(clips[index]["timeline_start_s"])
+        if clips[index].get("timeline_end_s") is not None:
+            end_s = float(clips[index]["timeline_end_s"])
         if end_s <= start_s:
             raise ValueError(f"clip {index + 1} has an empty or reversed audio interval")
         result.append({
@@ -158,6 +162,13 @@ def build_timeline(script: str, clips: list[dict], boundaries: list[dict],
             "first_word_index": start_word,
             "end_word_index": end_word,
         })
+    if any(clip.get("timeline_start_s") is not None or clip.get("timeline_end_s") is not None
+           for clip in clips):
+        if (result[0]["start_s"] != 0.0
+                or abs(result[-1]["end_s"] - duration) > 0.05
+                or any(abs(left["end_s"] - right["start_s"]) > 0.05
+                       for left, right in zip(result, result[1:]))):
+            raise ValueError("explicit clip handoff times must cover narration continuously")
     return result
 
 
@@ -190,6 +201,16 @@ def expand_clip_beats(script: str, clips: list[dict], boundaries: list[dict],
         if left != right:
             cut_times[word_idx] = (left["end_s"] + right["start_s"]) / 2
 
+    tail_index = next((i for i, clip in enumerate(clips)
+                       if clip.get("visual_role") == "pexels_narration_tail"), None)
+    forced_cut_indices = set()
+    if tail_index is not None:
+        handoff_word = clip_ranges[tail_index][0]
+        handoff_time = clips[tail_index].get("timeline_start_s")
+        if handoff_time is not None:
+            cut_times[handoff_word] = float(handoff_time)
+            forced_cut_indices.add(handoff_word)
+
     cuts = None
     ideal_count = max(min_count, min(max_count, round(total / 2.5)))
     candidate_counts = sorted(range(min_count, max_count + 1),
@@ -207,6 +228,8 @@ def expand_clip_beats(script: str, clips: list[dict], boundaries: list[dict],
                 return None
             best = None
             for word_idx in range(lower, upper + 1):
+                if any(previous_idx < boundary < word_idx for boundary in forced_cut_indices):
+                    break
                 if word_idx == len(timed):
                     cut_time = total
                 else:
@@ -214,7 +237,12 @@ def expand_clip_beats(script: str, clips: list[dict], boundaries: list[dict],
                     if cut_time is None:
                         continue
                 beat_duration = cut_time - previous_time
-                if not min_seconds <= beat_duration <= max_seconds:
+                is_short_tail = (
+                    tail_index is not None and part == count - 1
+                    and previous_idx == clip_ranges[tail_index][0]
+                )
+                minimum_duration = 0.05 if is_short_tail else min_seconds
+                if not minimum_duration <= beat_duration <= max_seconds:
                     continue
                 tail = best_partition(part + 1, word_idx)
                 if tail is None:
@@ -239,18 +267,16 @@ def expand_clip_beats(script: str, clips: list[dict], boundaries: list[dict],
     path_use_counts = {}
     for (word_start, time_start), (word_stop, time_stop) in zip(cuts, cuts[1:]):
         duration = time_stop - time_start
-        if not min_seconds <= duration <= max_seconds:
+        is_short_tail = (
+            tail_index is not None and word_start == clip_ranges[tail_index][0]
+            and time_start >= float(clips[tail_index].get("timeline_start_s", 0)) - 0.01
+        )
+        minimum_duration = 0.05 if is_short_tail else min_seconds
+        if not minimum_duration <= duration <= max_seconds:
             raise ValueError(f"aligned scene beat is {duration:.2f}s; cannot safely split narration")
         midpoint = (word_start + word_stop) // 2
         source_index = next((i for i, (lo, hi) in enumerate(clip_ranges)
                              if lo <= midpoint < hi), len(clips) - 1)
-        # The short Agnes source covers the first 12 seconds; a final Pexels
-        # passage must appear once its exact narration words enter a beat,
-        # even when that beat straddles the visual handoff.
-        tail_index = next((i for i, clip in enumerate(clips)
-                           if clip.get("visual_role") == "pexels_narration_tail"), None)
-        if tail_index is not None and word_stop > clip_ranges[tail_index][0]:
-            source_index = tail_index
         beat = dict(clips[source_index])
         # A narration beat can be slightly longer than the short source clip
         # selected for its parent passage. Prefer another already-selected
@@ -274,7 +300,7 @@ def expand_clip_beats(script: str, clips: list[dict], boundaries: list[dict],
         # from the current beat where one is available; novelty never blocks rendering.
         chosen_path = str(beat.get("path", ""))
         if path_use_counts.get(chosen_path, 0):
-            alternatives = [
+            alternatives = [] if beat.get("visual_role") == "generated_short_story" else [
                 (i, candidate) for i, candidate in enumerate(clips)
                 if str(candidate.get("path", "")) != str(beat.get("path", ""))
                 and float(candidate.get("duration", 0) or 0) + 0.05 >= duration
@@ -290,6 +316,8 @@ def expand_clip_beats(script: str, clips: list[dict], boundaries: list[dict],
         beat["narration_text"] = exact_word_passage(script, word_start, word_stop)
         beat["caption"] = " ".join(beat["narration_text"].split()[:6])[:42]
         beat["duration"] = round(duration, 3)
+        if is_short_tail:
+            beat["allow_short_scene"] = True
         beat["narration_start_s"] = round(time_start, 3)
         beat["narration_end_s"] = round(time_stop, 3)
         beat["caption_start_s"] = round(time_start, 3)

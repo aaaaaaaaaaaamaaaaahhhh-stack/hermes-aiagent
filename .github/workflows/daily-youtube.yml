@@ -172,6 +172,7 @@ jobs:
             production/artifact_reuse.py
             production/edge_tts_narration.py
             production/narration_timeline.py
+            production/video_editor.py
             production/storage_cleanup.py
             scripts/daily_youtube.py
           )
