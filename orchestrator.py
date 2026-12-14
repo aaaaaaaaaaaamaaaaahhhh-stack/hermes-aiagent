@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import re
+import math
 import argparse
 from pathlib import Path
 import json
@@ -41,7 +42,7 @@ MEMORY_DIR.mkdir(parents=True, exist_ok=True)
 ACTIVE_ACTIVITY = None
 LAST_HERMES_FAILURE_KIND = None
 MAX_VIDEO_DURATION_SECONDS = 30.0
-MIN_NARRATION_WORDS = 34
+MIN_NARRATION_WORDS = 30
 MAX_NARRATION_WORDS = 40
 MIN_NARRATION_DURATION_SECONDS = 12.0
 MAX_NARRATION_DURATION_SECONDS = 15.0
@@ -767,19 +768,16 @@ def _generate_cycle_narration(script_path, narration_path, strategy_path):
                 "attempt": attempt + 1,
             }, error="canonical narration metadata is incomplete")
             return None
+        last_error = None
         try:
             timing = json.loads(timings_path.read_text(encoding="utf-8"))
             duration = float(timing.get("audio_duration_s") or 0)
-            if not MIN_NARRATION_DURATION_SECONDS <= duration < MAX_NARRATION_DURATION_SECONDS:
-                raise ValueError(
-                    f"narration is {duration:.3f}s; required range is "
-                    f"{MIN_NARRATION_DURATION_SECONDS:.1f}s to under "
-                    f"{MAX_NARRATION_DURATION_SECONDS:.1f}s"
-                )
+            if duration <= 0:
+                raise ValueError("narration duration must be positive")
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             duration = None
             last_error = exc
-        else:
+        if duration is not None and MIN_NARRATION_DURATION_SECONDS <= duration < MAX_NARRATION_DURATION_SECONDS:
             activity("production", "narration_duration_guard", "SUCCESS", {
                 "duration_s": duration,
                 "minimum_duration_s_inclusive": MIN_NARRATION_DURATION_SECONDS,
@@ -790,6 +788,12 @@ def _generate_cycle_narration(script_path, narration_path, strategy_path):
                 "source": str(source_path), "attempt": attempt + 1,
             })
             return duration
+        if duration is not None:
+            last_error = ValueError(
+                f"narration is {duration:.3f}s; required range is "
+                f"{MIN_NARRATION_DURATION_SECONDS:.1f}s to under "
+                f"{MAX_NARRATION_DURATION_SECONDS:.1f}s"
+            )
 
         activity("production", "narration_duration_guard", "WARNING", {
             "minimum_duration_s_inclusive": MIN_NARRATION_DURATION_SECONDS,
@@ -812,16 +816,24 @@ def _generate_cycle_narration(script_path, narration_path, strategy_path):
             )
             return None
 
+        current_words = _spoken_word_count(Path(script_path).read_text(encoding="utf-8").strip())
         if duration < MIN_NARRATION_DURATION_SECONDS:
-            minimum_words = min(MAX_NARRATION_WORDS, MIN_NARRATION_WORDS + attempt * 3)
-            target_words = MAX_NARRATION_WORDS
+            target_words = min(
+                MAX_NARRATION_WORDS,
+                max(MIN_NARRATION_WORDS + 1,
+                    math.ceil(current_words * 12.5 / max(duration, 0.1))),
+            )
+            minimum_words = max(MIN_NARRATION_WORDS, target_words - 3)
             correction_instruction = (
-                f"Expand the script to between {minimum_words} and {MAX_NARRATION_WORDS} spoken words. "
+                f"Expand the script to between {minimum_words} and {target_words} spoken words. "
                 "Add one useful, factual example or clarify the payoff; do not add filler."
             )
         else:
-            minimum_words = None
-            target_words = max(MIN_NARRATION_WORDS, 34 - attempt * 3)
+            target_words = max(
+                MIN_NARRATION_WORDS,
+                min(MAX_NARRATION_WORDS - 1,
+                    math.floor(current_words * 14.0 / duration)),
+            )
             correction_instruction = (
                 f"Condense the script to no more than {target_words} spoken words while "
                 "preserving the key fact, caveat, and payoff."
@@ -847,12 +859,11 @@ Output only spoken narration in the script file; do not modify any other cycle f
         corrected_words = _spoken_word_count(corrected_script)
         if (corrected_words > target_words
                 or (minimum_words is not None and corrected_words < minimum_words)):
-            activity("production", "narration_generation", "FAILED", {
+            activity("production", "narration_script_correction", "WARNING", {
                 "spoken_words": corrected_words,
                 "minimum_spoken_words": minimum_words,
                 "maximum_spoken_words": target_words,
-            }, error="corrected narration did not meet its requested word range")
-            return None
+            }, error="corrected narration missed the requested word range; remeasuring next attempt")
     return None
 
 
@@ -877,18 +888,23 @@ and key props clearly visible against the dark background; never make the scene 
 Use expressive believable characters, specific wardrobe and props, tactile materials, natural acting,
 and physically coherent motion. Maintain the same characters and location for the full clip.
 
-CONTINUOUS 12-SECOND ACTION: first show a specific recognizable real-life example from the script
-as it naturally unfolds between characters. Then, without cutting, let the camera smoothly shift its
-focus and angle toward one character. That character turns toward camera and visually begins to
-explain the named psychological phenomenon or established fact through clear facial expression,
-hand gestures, and a simple faithful visual metaphor. The action must progress in spoken-script order
-and land on the idea's payoff by 12 seconds. Allocate time realistically; do not cram every script
-sentence into visual action. Provide concise time ranges totaling exactly 12 seconds and specify
-what changes in each range while preserving one continuous take.
+CONTINUOUS 12-SECOND ACTION: open in a clear third-person observer view of a specific recognizable
+real-life example from the script unfolding naturally between characters. Keep the camera outside
+the scene so the viewer sees the interaction; do not use a character's first-person POV. When the
+example reaches the psychological point that needs explaining, smoothly move the camera directly
+around to a front-facing medium close-up of one character, without a cut. The character looks into
+the lens and begins silently teaching the viewer, using natural facial expression, clear hand
+gestures, and a simple faithful visual metaphor. Frame it as direct address, like a teacher explaining
+what “you” can notice, while keeping the camera perspective external. Progress in script order and
+land on the payoff by 12 seconds. Allocate time realistically; do not cram every script sentence into
+visual action. Provide concise time ranges totaling exactly 12 seconds, with the third-person opening,
+motivated camera shift, and front-facing explanation clearly timed in one continuous take.
 
-CAMERA AND LIGHT: state the opening composition, motivated smooth camera movement, focus shift to
-the explaining character, lens/depth impression, key/fill/rim lighting, contrast, and how the subject
-remains readable in the central vertical safe area. Avoid frantic camera motion and sudden reframing.
+CAMERA AND LIGHT: state the third-person opening composition, the smooth camera move that brings
+the lens directly in front of the explaining character, the front-facing direct-to-viewer framing,
+lens/depth impression, key/fill/rim lighting, contrast, and central vertical safe-area readability.
+The move must feel continuous, not a cut or switch into first-person POV. Avoid frantic motion and
+sudden reframing.
 
 EXCLUSIONS: visuals only. Agnes must generate no audio, speech, dialogue, narration, sound effects,
 music, captions, text, letters, logos, or watermarks. The project adds a separate voice-over and
@@ -1398,7 +1414,7 @@ For each hook candidate include format, exact_line, visual_opening, clarity, cur
 emotional_relevance, credibility, and immediate_comprehension. Select one strongest truthful
 hook and record selected_hook, selected_hook_format, and selection_reason. Include no fake
 urgency, unsupported authority, or sensational claims. Keep the promise narrow enough to fulfil
-in a 12–15 second narration of 34–40 spoken words. If Agnes succeeds, its silent clip plays first,
+in a 12–15 second narration of 30–36 spoken words. If Agnes succeeds, its silent clip plays first,
 then the complete voice-over continues on Pexels footage.
 Do not write the full script or choose titles yet.
 End your response with STRATEGY_FILE={strategy_path}.
@@ -1421,7 +1437,7 @@ Use the selected hook verbatim as the first spoken line. Explain one idea clearl
 two familiar examples, preserve factual caveats, and deliver the promised payoff. Write natural
 spoken English, not an essay. Use purposeful commas and sentence breaks for natural breath
 pauses; avoid decorative ellipses and punctuation that could confuse narration alignment. Target
-34–40 spoken words and 12–15 seconds including pauses. The spoken narration must be
+30–36 spoken words and 12–15 seconds including pauses. The spoken narration must be
 at least 12 seconds and under 15 seconds. If Agnes succeeds, narration begins only after its
 12-second video has finished; do not put narration over that video.
 Use one concise example; do not pad or rush. Write only the spoken narration
