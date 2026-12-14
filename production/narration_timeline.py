@@ -43,7 +43,8 @@ def assign_exact_narration_passages(
 
     if all(clip.get("narration_passage_locked") is True for clip in clips):
         locked = [dict(clip) for clip in clips]
-        assigned = [token for clip in locked for token in words(str(clip.get("narration_text", "")))]
+        assigned = [token for clip in locked if not clip.get("visual_only")
+                    for token in words(str(clip.get("narration_text", "")))]
         if assigned != words(script):
             raise ValueError("locked clip narration passages do not cover the script in order")
         return locked
@@ -164,7 +165,8 @@ def build_timeline(script: str, clips: list[dict], boundaries: list[dict],
         })
     if any(clip.get("timeline_start_s") is not None or clip.get("timeline_end_s") is not None
            for clip in clips):
-        if (result[0]["start_s"] != 0.0
+        expected_start = float(clips[0].get("timeline_start_s", 0.0))
+        if (abs(result[0]["start_s"] - expected_start) > 0.05
                 or abs(result[-1]["end_s"] - duration) > 0.05
                 or any(abs(left["end_s"] - right["start_s"]) > 0.05
                        for left, right in zip(result, result[1:]))):
@@ -174,7 +176,7 @@ def build_timeline(script: str, clips: list[dict], boundaries: list[dict],
 
 def expand_clip_beats(script: str, clips: list[dict], boundaries: list[dict],
                      timeline: list[dict], *, max_seconds: float = 3.0,
-                     min_seconds: float = 2.0) -> list[dict]:
+                     min_seconds: float = 2.0, start_time_s: float = 0.0) -> list[dict]:
     """Create 2-3s beats across the complete narration using real word times."""
     script_words = words(script)
     timed = []
@@ -185,8 +187,12 @@ def expand_clip_beats(script: str, clips: list[dict], boundaries: list[dict],
     if len(timed) != len(script_words) or len(clips) != len(timeline):
         raise ValueError("cannot split scenes without complete aligned word timing")
     total = float(timeline[-1]["end_s"])
-    min_count = max(1, int((total - 1e-9 + max_seconds - 1e-12) // max_seconds))
-    max_count = min(len(timed), int((total + 1e-9) // min_seconds))
+    start_time = float(start_time_s)
+    span = total - start_time
+    if span <= 0:
+        raise ValueError("narration beat timeline has no positive duration")
+    min_count = max(1, int((span - 1e-9 + max_seconds - 1e-12) // max_seconds))
+    max_count = min(len(timed), int((span + 1e-9) // min_seconds))
     if min_count > max_count:
         raise ValueError("narration duration cannot be divided into valid 2-3s beats")
     clip_ranges = [(item["first_word_index"], item["end_word_index"])
@@ -212,7 +218,7 @@ def expand_clip_beats(script: str, clips: list[dict], boundaries: list[dict],
             forced_cut_indices.add(handoff_word)
 
     cuts = None
-    ideal_count = max(min_count, min(max_count, round(total / 2.5)))
+    ideal_count = max(min_count, min(max_count, round(span / 2.5)))
     candidate_counts = sorted(range(min_count, max_count + 1),
                               key=lambda value: (abs(value - ideal_count), value))
     for count in candidate_counts:
@@ -223,7 +229,7 @@ def expand_clip_beats(script: str, clips: list[dict], boundaries: list[dict],
             remaining_after = count - part - 1
             lower = previous_idx + 1
             upper = len(timed) - remaining_after
-            previous_time = 0.0 if previous_idx == 0 else cut_times.get(previous_idx)
+            previous_time = start_time if previous_idx == 0 else cut_times.get(previous_idx)
             if previous_time is None:
                 return None
             best = None
@@ -247,7 +253,7 @@ def expand_clip_beats(script: str, clips: list[dict], boundaries: list[dict],
                 tail = best_partition(part + 1, word_idx)
                 if tail is None:
                     continue
-                candidate = (abs(beat_duration - total / count) + tail[0],
+                candidate = (abs(beat_duration - span / count) + tail[0],
                              (word_idx,) + tail[1])
                 if best is None or candidate[0] < best[0]:
                     best = candidate
@@ -256,7 +262,7 @@ def expand_clip_beats(script: str, clips: list[dict], boundaries: list[dict],
         solution = best_partition(0, 0)
         if solution is not None:
             word_indices = (0,) + solution[1]
-            cuts = [(word_idx, 0.0 if word_idx == 0 else
+            cuts = [(word_idx, start_time if word_idx == 0 else
                      total if word_idx == len(timed) else cut_times[word_idx])
                     for word_idx in word_indices]
             break

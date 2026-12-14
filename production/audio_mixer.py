@@ -237,7 +237,8 @@ def _signed(value: Any, default: float = 0.0) -> float:
 
 
 def build_filter_graph(duration: float, music_volume: float, sfx_events: list[dict[str, Any]],
-                       config: dict[str, Any] | None = None) -> tuple[list[str], list[str]]:
+                       config: dict[str, Any] | None = None,
+                       narration_offset_s: float = 0.0) -> tuple[list[str], list[str]]:
     """Return FFmpeg input arguments and filter_complex graph for component tests."""
     config = config or _config()
     duck = config.get("ducking", {})
@@ -246,6 +247,7 @@ def build_filter_graph(duration: float, music_volume: float, sfx_events: list[di
     fades = config.get("fades", {})
     music_settings = config.get("music", {})
     master = config.get("master", {})
+    narration_offset_s = max(0.0, float(narration_offset_s))
     inputs = ["-i", "{narration}", "-stream_loop", "-1", "-i", "{music}"]
     narration_splits = 2 + len(sfx_events)
     narration_labels = "".join(f"[narr_sfx{index}]" for index in range(len(sfx_events)))
@@ -255,7 +257,8 @@ def build_filter_graph(duration: float, music_volume: float, sfx_events: list[di
         f"ratio={max(1.0, _num(compressor.get('ratio'), 2))}:"
         f"attack={_num(compressor.get('attack_ms'), 8)}:release={_num(compressor.get('release_ms'), 120)}:"
         f"makeup={_num(compressor.get('makeup'), 1)},aresample={int(master.get('sample_rate', 48000))},"
-        f"asetpts=N/SR/TB,volume=1,asplit={narration_splits}[narr_sc][narr_mix]{narration_labels};"
+        f"asetpts=N/SR/TB,{f'adelay={int(round(narration_offset_s * 1000))}:all=1,' if narration_offset_s else ''}"
+        f"volume=1,asplit={narration_splits}[narr_sc][narr_mix]{narration_labels};"
     ]
     fade_in = min(_num(fades.get("music_in_seconds"), 0.8), duration / 2)
     fade_out = min(_num(fades.get("music_out_seconds"), 1.6), duration / 2)
@@ -274,7 +277,7 @@ def build_filter_graph(duration: float, music_volume: float, sfx_events: list[di
     for index, event in enumerate(sfx_events):
         stream = index + 3
         label = f"sfx{index}"
-        start = min(duration, _num(event.get("start_s")))
+        start = min(duration, _num(event.get("start_s")) + narration_offset_s)
         event_duration = min(_num(event.get("duration_s"), 0.5), max(0.05, duration - start))
         fin = max(0.001, min(_num(event.get("fade_in_s"), 0.03), event_duration / 2))
         fout = max(0.001, min(_num(event.get("fade_out_s"), 0.15), event_duration / 2))
@@ -312,7 +315,8 @@ def build_filter_graph(duration: float, music_volume: float, sfx_events: list[di
 
 def mix_video(video: str | Path, narration: str | Path, music: str | Path,
               output: str | Path, duration: float, sfx_events: list[dict[str, Any]] | None = None,
-              *, music_volume: float | None = None, config: dict[str, Any] | None = None) -> Path:
+              *, music_volume: float | None = None, config: dict[str, Any] | None = None,
+              narration_offset_s: float = 0.0) -> Path:
     config = config or _config()
     video, narration, music, output = map(Path, (video, narration, music, output))
     for path, label in ((video, "video"), (narration, "narration"), (music, "mandatory music")):
@@ -323,7 +327,10 @@ def mix_video(video: str | Path, narration: str | Path, music: str | Path,
     output.parent.mkdir(parents=True, exist_ok=True)
     if music_volume is None:
         music_volume = config.get("music", {}).get("default_volume", 0.16)
-    dynamic_inputs, filters = build_filter_graph(duration, music_volume, sfx_events or [], config)
+    dynamic_inputs, filters = build_filter_graph(
+        duration, music_volume, sfx_events or [], config,
+        narration_offset_s=narration_offset_s,
+    )
     inputs = ["-i", str(video)]
     for index in range(0, len(dynamic_inputs), 2):
         option, value = dynamic_inputs[index:index + 2]

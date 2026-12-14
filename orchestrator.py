@@ -40,7 +40,7 @@ LOG_DIR.mkdir(parents=True, exist_ok=True)
 MEMORY_DIR.mkdir(parents=True, exist_ok=True)
 ACTIVE_ACTIVITY = None
 LAST_HERMES_FAILURE_KIND = None
-MAX_VIDEO_DURATION_SECONDS = 15.0
+MAX_VIDEO_DURATION_SECONDS = 30.0
 MIN_NARRATION_WORDS = 34
 MAX_NARRATION_WORDS = 40
 MIN_NARRATION_DURATION_SECONDS = 12.0
@@ -1028,7 +1028,7 @@ for the tool result and report its video_path. End with AGNES_VIDEO_FILE={genera
 
 def _append_agnes_pexels_tail(*, selected_topic, script_path, narration_timings_path,
                               narration_duration_s, manifest_path):
-    """Append Pexels only for script words that continue beyond Agnes's 12s shot."""
+    """Create the post-Agnes Pexels scene for the complete delayed voice-over."""
     try:
         project = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
         clips = project.get("clips")
@@ -1037,10 +1037,6 @@ def _append_agnes_pexels_tail(*, selected_topic, script_path, narration_timings_
                 or not clips or clips[0].get("visual_role") != "generated_short_story"):
             return True
         agnes_duration = min(float(visual.get("agnes_segment_duration_s") or 12.0), 12.0)
-        if narration_duration_s <= agnes_duration + 0.05:
-            log("AGNES_PEXELS_TAIL=NOT_NEEDED; narration ends within Agnes clip")
-            return True
-
         script = Path(script_path).read_text(encoding="utf-8").strip()
         token_matches = list(re.finditer(r"[\w]+(?:['’][\w]+)*", script, flags=re.UNICODE))
         timing_data = json.loads(Path(narration_timings_path).read_text(encoding="utf-8"))
@@ -1057,27 +1053,14 @@ def _append_agnes_pexels_tail(*, selected_topic, script_path, narration_timings_
                 != [match.group(0).casefold() for match in token_matches]):
             raise ValueError("narration timings do not align with the full script")
 
-        tail_start_index = next(
-            (index for index, (_, start_s, _) in enumerate(timed_tokens)
-             if start_s >= agnes_duration and start_s < narration_duration_s),
-            None,
-        )
-        if tail_start_index is None:
-            tail_start_index = next(
-                (index for index, (_, start_s, end_s) in enumerate(timed_tokens)
-                 if start_s < agnes_duration < end_s),
-                None,
-            )
-        if tail_start_index is None:
-            log("AGNES_PEXELS_TAIL=NOT_NEEDED; no script words remain after Agnes")
-            return True
-
-        tail_phrase = script[token_matches[tail_start_index].start():].strip()
-        tail_duration = max(0.05, narration_duration_s - agnes_duration)
+        if not timed_tokens or not token_matches:
+            raise ValueError("canonical narration has no timed spoken words")
+        tail_phrase = script
+        tail_duration = narration_duration_s
         activity("production", "agnes_pexels_tail", "STARTED", {
             "agnes_duration_s": round(agnes_duration, 3),
-            "remaining_narration_s": round(tail_duration, 3),
-            "tail_words": len(token_matches) - tail_start_index,
+            "delayed_voiceover_s": round(tail_duration, 3),
+            "voiceover_words": len(token_matches),
         })
         query = " ".join(f"{selected_topic} {tail_phrase}".split()[:14])
         tail_result = subprocess.run([
@@ -1098,8 +1081,9 @@ def _append_agnes_pexels_tail(*, selected_topic, script_path, narration_timings_
                 or width < 720 or height < 1280 or orientation != "vertical"):
             raise ValueError("Pexels continuation failed portrait-video validation")
 
-        clips[0]["narration_text"] = script[:token_matches[tail_start_index].start()].strip()
+        clips[0]["narration_text"] = ""
         clips[0]["narration_passage_locked"] = True
+        clips[0]["visual_only"] = True
         clips[0]["narration_weight_s"] = agnes_duration
         clips[0]["timeline_start_s"] = 0.0
         clips[0]["timeline_end_s"] = agnes_duration
@@ -1108,33 +1092,36 @@ def _append_agnes_pexels_tail(*, selected_topic, script_path, narration_timings_
             "duration": pexels_duration,
             "narration_weight_s": tail_duration,
             "narration_passage_locked": True,
-            "timeline_start_s": agnes_duration,
-            "timeline_end_s": narration_duration_s,
-            "scene": "Cinematic Pexels continuation after Agnes",
+            "scene": "Cinematic Pexels narration after Agnes",
             "narration_text": tail_phrase,
             "visual_role": "pexels_narration_tail",
+            "loop_source": True,
             "shot_type": "medium_shot",
             "motion": "slow_push",
             "reframe": "center",
             "zoom": 1.0,
             "transition": "cut",
             "caption": "",
+            "timeline_start_s": agnes_duration,
+            "timeline_end_s": round(agnes_duration + tail_duration, 3),
             "caption_y_fraction": 0.64,
             "caption_style": "normal",
             "emphasis": False,
         })
         visual.update({"tail_provider": "Pexels", "tail_video": str(pexels_path),
-                       "tail_duration_s": round(tail_duration, 3)})
+                       "tail_duration_s": round(tail_duration, 3),
+                       "narration_start_s": agnes_duration})
         project["visual_generation"] = visual
         project["clips"] = clips
+        project["narration_start_offset_s"] = agnes_duration
         atomic_json(manifest_path, project)
         activity("production", "agnes_pexels_tail", "SUCCESS", {
             "path": str(pexels_path),
             "after_s": round(agnes_duration, 3),
-            "remaining_narration_s": round(tail_duration, 3),
-            "tail_phrase": tail_phrase,
+            "delayed_voiceover_s": round(tail_duration, 3),
+            "voiceover_words": len(token_matches),
         })
-        log(f"AGNES_PEXELS_TAIL=SUCCESS; after_s={agnes_duration:.3f}; remaining_s={tail_duration:.3f}")
+        log(f"AGNES_PEXELS_TAIL=SUCCESS; narrator_starts_s={agnes_duration:.3f}; voiceover_s={tail_duration:.3f}")
         return True
     except (OSError, ValueError, TypeError, json.JSONDecodeError,
             subprocess.SubprocessError, RuntimeError) as exc:
@@ -1143,6 +1130,7 @@ def _append_agnes_pexels_tail(*, selected_topic, script_path, narration_timings_
             if (failed_project.get("visual_generation") or {}).get("provider") == "Agnes AI":
                 failed_project["clips"] = []
                 failed_project.pop("visual_generation", None)
+                failed_project.pop("narration_start_offset_s", None)
                 atomic_json(manifest_path, failed_project)
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             pass
@@ -1370,7 +1358,7 @@ CURRENT-CYCLE CONTEXT:
 GLOBAL EDITORIAL RULES:
 - Channel niche: everyday social psychology, human behaviour, relationships, social dynamics, communication, and practical social skills.
 - Audience: English-speaking young people ages 12–30. Use recognizable everyday situations and plain, engaging English.
-- The narration and finished video must be 12–15 seconds. Narration must never be shorter than 12 seconds.
+- Spoken narration must be 12–15 seconds and must never be shorter than 12 seconds. When Agnes succeeds, play its full 12-second silent visual first, then start the complete narration over Pexels; the finished video will be about 24–27 seconds. Without Agnes, use the existing 12–15 second narrated storyboard flow.
 - Never invent research findings, statistics, sources, experts, trends, or causal claims.
 - Keep each Short focused on one useful point, with no intro, padding, or extended transitions.
 - Hook from frame zero: immediate spoken line, visible action/reaction, emotion triggering like curious shock or happy or sad feeling , and concise on-screen text. No intro, logo, greeting, or fade-in.
@@ -1410,7 +1398,8 @@ For each hook candidate include format, exact_line, visual_opening, clarity, cur
 emotional_relevance, credibility, and immediate_comprehension. Select one strongest truthful
 hook and record selected_hook, selected_hook_format, and selection_reason. Include no fake
 urgency, unsupported authority, or sensational claims. Keep the promise narrow enough to fulfil
-in a 12–15 second narration of 34–40 spoken words; the finished video must also be 12–15 seconds.
+in a 12–15 second narration of 34–40 spoken words. If Agnes succeeds, its silent clip plays first,
+then the complete voice-over continues on Pexels footage.
 Do not write the full script or choose titles yet.
 End your response with STRATEGY_FILE={strategy_path}.
 """
@@ -1432,8 +1421,10 @@ Use the selected hook verbatim as the first spoken line. Explain one idea clearl
 two familiar examples, preserve factual caveats, and deliver the promised payoff. Write natural
 spoken English, not an essay. Use purposeful commas and sentence breaks for natural breath
 pauses; avoid decorative ellipses and punctuation that could confuse narration alignment. Target
-34–40 spoken words and 12–15 seconds including pauses. The narration and finished video must be
-at least 12 seconds and under 15 seconds. Use one concise example; do not pad or rush. Write only the spoken narration
+34–40 spoken words and 12–15 seconds including pauses. The spoken narration must be
+at least 12 seconds and under 15 seconds. If Agnes succeeds, narration begins only after its
+12-second video has finished; do not put narration over that video.
+Use one concise example; do not pad or rush. Write only the spoken narration
 to {script_path}. Do not edit {manifest_path} or any other cycle file. Do not generate audio,
 download footage, render, or create titles in this stage. End with SCRIPT_FILE={script_path}.
 """

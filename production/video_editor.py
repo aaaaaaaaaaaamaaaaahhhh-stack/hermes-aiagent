@@ -437,6 +437,7 @@ def render_scene(clip, output):
 
     run([
         "ffmpeg", "-y",
+        *( ["-stream_loop", "-1"] if clip.get("loop_source") else [] ),
         "-ss", f"{source_offset:.3f}",
         "-i", str(src),
         "-vf", filters,
@@ -531,11 +532,32 @@ def _edit_once(project_file):
     audio_duration = probe_duration(narration)
     if abs(float(timings.get("audio_duration_s", -1)) - audio_duration) > 0.05:
         raise ValueError("word-timing duration differs from the actual narration audio")
+    narration_offset = max(0.0, float(data.get("narration_start_offset_s", 0.0) or 0.0))
+    output_duration = audio_duration + narration_offset
     # Deterministically replace model-written passages with exact source-script
     # slices before strict Edge TTS alignment validation.
-    clips = assign_exact_narration_passages(script, clips)
-    timeline = build_timeline(script, clips, timings.get("word_boundaries", []), audio_duration)
-    clips = expand_clip_beats(script, clips, timings.get("word_boundaries", []), timeline)
+    if narration_offset > 0:
+        if (not clips[0].get("visual_only")
+                or clips[0].get("visual_role") != "generated_short_story"):
+            raise ValueError("delayed narration requires an uninterrupted Agnes visual-only opening")
+        opening = dict(clips[0])
+        narration_clips = assign_exact_narration_passages(script, clips[1:])
+        shifted_boundaries = [
+            {**event,
+             "start_s": float(event["start_s"]) + narration_offset,
+             "end_s": float(event["end_s"]) + narration_offset}
+            for event in timings.get("word_boundaries", [])
+        ]
+        timeline = build_timeline(script, narration_clips, shifted_boundaries, output_duration)
+        expanded_narration = expand_clip_beats(
+            script, narration_clips, shifted_boundaries, timeline,
+            start_time_s=narration_offset,
+        )
+        clips = [opening, *expanded_narration]
+    else:
+        clips = assign_exact_narration_passages(script, clips)
+        timeline = build_timeline(script, clips, timings.get("word_boundaries", []), audio_duration)
+        clips = expand_clip_beats(script, clips, timings.get("word_boundaries", []), timeline)
     # Split each existing shot sequentially. This reuses selected footage and
     # varies only the source range; it never redownloads or regenerates assets.
     used_source_time = {}
@@ -545,6 +567,7 @@ def _edit_once(project_file):
         used_source_time[path_key] = clip["source_offset_s"] + float(clip["duration"])
     data["clips"] = clips
     data["narration_duration_s"] = audio_duration
+    data["output_duration_s"] = output_duration
     data["narration_timings_path"] = str(timings_path)
     data["narration_timings_sha256"] = hashlib.sha256(timings_path.read_bytes()).hexdigest()
     resolved_audio = resolve_audio_plan(data, script, timings)
@@ -606,8 +629,9 @@ def _edit_once(project_file):
 
         mix_video(
             assembled, narration, resolved_audio["music_path"], output,
-            audio_duration, resolved_audio["sfx_events"],
+            output_duration, resolved_audio["sfx_events"],
             music_volume=resolved_audio["music_volume"],
+            narration_offset_s=narration_offset,
         )
         data["audio_plan"] = {**(data.get("audio_plan") or {}), **resolved_audio}
         safe_print(f"MUSIC_SELECTED={resolved_audio['music_path']}", flush=True)
@@ -621,11 +645,11 @@ def _edit_once(project_file):
             raise ValueError(f"rendered output must be 1080x1920, got {rendered_info['width']}x{rendered_info['height']}")
         if rendered_info["codec_name"] != "h264":
             raise ValueError(f"rendered output must use H.264, got {rendered_info['codec_name'] or 'unknown'}")
-        duration_delta = abs(rendered_duration - audio_duration)
+        duration_delta = abs(rendered_duration - output_duration)
         if duration_delta > 0.12:
             safe_print(
                 f"RENDER_DURATION_WARNING={rendered_duration:.3f}s video vs "
-                f"{audio_duration:.3f}s narration (delta {duration_delta:.3f}s); "
+                f"{output_duration:.3f}s planned output (delta {duration_delta:.3f}s); "
                 "continuing with the synchronized rendered artifact",
                 flush=True,
             )
@@ -633,6 +657,7 @@ def _edit_once(project_file):
     duration = probe_duration(output)
     data["output"] = str(output.resolve())
     data["narration_duration_s"] = audio_duration
+    data["output_duration_s"] = output_duration
     data["narration_timings_path"] = str(timings_path)
     data["narration_timings_sha256"] = hashlib.sha256(timings_path.read_bytes()).hexdigest()
     data["artifact_sha256"] = hashlib.sha256(output.read_bytes()).hexdigest()
