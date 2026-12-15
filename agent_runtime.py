@@ -252,9 +252,9 @@ TOOLS = [
     {"type": "function", "function": {"name": "web_open", "description": "Open a public HTTP(S) page and extract readable text.",
      "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}}},
     {"type": "function", "function": {"name": "agnes_video_generator",
-     "description": "Generate a vertical animated video with Agnes AI from the supplied detailed visual prompt. Use only after the prompt has been built from the exact narration and timing; do not add narration or captions.",
+     "description": "Generate a vertical animated video with Agnes AI from the supplied detailed prompt. Include brief in-scene character dialogue and natural scene sound when requested; do not add external narration, background music, or captions.",
      "parameters": {"type": "object", "properties": {
-         "prompt": {"type": "string", "description": "The complete visual-only Agnes prompt."},
+         "prompt": {"type": "string", "description": "The complete Agnes animation prompt, including any requested brief character dialogue and scene sound."},
          "output_path": {"type": "string", "description": "Destination MP4 path inside growth_workspace/cycles."}},
          "required": ["prompt", "output_path"]}}},
 ]

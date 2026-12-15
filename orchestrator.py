@@ -835,6 +835,20 @@ Output only spoken narration in the script file; do not modify any other cycle f
     return None
 
 
+def _fallback_agnes_prompt(selected_topic, selected_hook, script):
+    """Create a complete compact visual prompt when Hermes output is unusable."""
+    visual_script = " ".join(str(script).split())
+    if len(visual_script) > 1100:
+        visual_script = visual_script[:1097].rsplit(" ", 1)[0] + "..."
+    return f"""FORMAT: One uninterrupted 12-second vertical 9:16, 720p animated shot. No cuts, montage, transitions, or time jumps.
+STYLE AND PALETTE: unmistakable premium stylized 3D animation, expressive characters, cinematic dark navy/charcoal setting, warm practical light, soft rim light, clear faces and readable gestures. Never live action or photorealistic.
+CHARACTERS AND SETTING: Two friends in a detailed but uncluttered everyday setting, with consistent wardrobe, appearance, props, and natural movement throughout.
+CONTINUOUS 12-SECOND ACTION: First show a candid observer view of the friends naturally conversing and doing an ordinary action. They focus on each other, not the camera. Keep their brief in-scene dialogue natural and audible. At a clear story point, one friend begins explaining the topic and says this exact hook once: \"{selected_hook}\". As the hook starts, make a smooth uncut move to a front-facing teaching shot. The speaker looks into the lens, addresses the viewer as \"you\", and acts as narrator with clear gestures. Leave the rest of the explanation for the post-clip narration. Topic: {selected_topic}. Script meaning: {visual_script}
+CAMERA AND LIGHT: Begin with an external candid two-shot. As the hook begins, smoothly arc to an eye-level front-facing medium close-up; the lens represents the viewer. Keep the speaker centered and sharply lit against a cinematic dark background. One continuous take, no sudden reframing.
+MOTION AND CONTINUITY: Believable timing, facial animation, eye-lines, hand movement, and prop interaction; same friends and location throughout.
+EXCLUSIONS: No captions, text, logos, watermark, music, or external voice-over. Preserve the characters' original dialogue and scene audio. Use the hook once only; do not speak or paraphrase the remaining narration. End with a natural teaching pose."""
+
+
 def _try_agnes_visual(common, *, selected_topic, research_path, strategy_path,
                       script_path, manifest_path, output_path):
     prompt_path = manifest_path.parent / "agnes_video_prompt.txt"
@@ -894,24 +908,39 @@ narration and music begin after the Agnes clip ends. Return only the finished pr
 Save it at exactly {prompt_path}; do not edit the manifest or generate video in this prompt stage.
 End with AGNES_PROMPT_FILE={prompt_path}.
 """
+    prompt_issue = None
     if _run_cycle_stage("agnes_video_prompt", prompt_request, [prompt_path]) is None:
-        activity("production", "agnes_video_generation", "WARNING", {
-            "fallback": "visual_storyboard",
-        }, error="Agnes prompt stage did not produce a usable prompt")
-        return False
-
+        prompt_issue = "prompt stage failed"
     try:
-        prompt = prompt_path.read_text(encoding="utf-8").strip()
+        prompt = prompt_path.read_text(encoding="utf-8").strip() if prompt_issue is None else ""
     except OSError as exc:
+        prompt = ""
+        prompt_issue = f"could not read generated prompt: {type(exc).__name__}"
+    if not prompt and prompt_issue is None:
+        prompt_issue = "generated prompt file was empty"
+    elif len(prompt) > 4000:
+        prompt_issue = f"generated prompt was {len(prompt)} characters; Agnes limit is 4000"
+    elif prompt and any(section not in prompt.casefold() for section in (
+            "format", "style and palette", "characters and setting",
+            "continuous 12-second action", "camera and light", "exclusions")):
+        prompt_issue = "generated prompt omitted one or more required sections"
+    if prompt_issue:
+        original_prompt_chars = len(prompt)
+        script = Path(script_path).read_text(encoding="utf-8").strip()
+        prompt = _fallback_agnes_prompt(selected_topic, selected_hook, script)
+        try:
+            prompt_path.write_text(prompt + "\n", encoding="utf-8")
+        except OSError as exc:
+            activity("production", "agnes_video_generation", "WARNING", {
+                "fallback": "visual_storyboard", "prompt_chars": len(prompt),
+            }, error=f"could not save compact prompt: {type(exc).__name__}: {exc}")
+            return False
         activity("production", "agnes_video_generation", "WARNING", {
-            "fallback": "visual_storyboard",
-        }, error=f"could not read Agnes prompt: {type(exc).__name__}")
-        return False
-    if not prompt or len(prompt) > 4000:
-        activity("production", "agnes_video_generation", "WARNING", {
-            "fallback": "visual_storyboard",
-        }, error="Agnes prompt was empty or exceeded the 4000-character limit")
-        return False
+            "fallback": "structured_prompt_template", "prompt_chars": len(prompt),
+            "original_prompt_chars": original_prompt_chars,
+        }, error=prompt_issue)
+        log(f"AGNES_PROMPT_FALLBACK=structured_template; reason={prompt_issue}; "
+            f"prompt_chars={len(prompt)}")
 
     generated_video_path = manifest_path.parent / "agnes_source.mp4"
     activity("production", "agnes_video_generation", "STARTED", {
