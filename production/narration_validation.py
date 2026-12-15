@@ -21,16 +21,21 @@ def validate_cycle_narration(project_file: str | Path, data: dict) -> dict:
     """Validate exact cycle paths and generator-authored hash-bound metadata."""
     cycle_dir = Path(project_file).resolve(strict=True).parent
     expected_audio = (cycle_dir / "narration.mp3").resolve()
-    script_value, audio_value = data.get("script_path"), data.get("narration")
-    if not script_value or not audio_value:
+    canonical_script_value = data.get("script_path")
+    script_value = data.get("narration_script_path") or canonical_script_value
+    audio_value = data.get("narration")
+    if not canonical_script_value or not script_value or not audio_value:
         raise ValueError("narration gate: project.json must identify script_path and narration")
+    canonical_script = Path(canonical_script_value).resolve()
     script = Path(script_value).resolve()
     audio = Path(audio_value).resolve()
-    if not script.is_relative_to(cycle_dir) or script.parent != cycle_dir:
-        raise ValueError(f"narration gate: script_path must identify a cycle-local script in {cycle_dir}")
+    if (not canonical_script.is_relative_to(cycle_dir) or canonical_script.parent != cycle_dir
+            or not script.is_relative_to(cycle_dir) or script.parent != cycle_dir):
+        raise ValueError(f"narration gate: source scripts must be cycle-local files in {cycle_dir}")
     if audio != expected_audio:
         raise ValueError(f"narration gate: narration must be this cycle's {expected_audio}; shared or alternate paths are forbidden")
-    for path, label in ((script, "script"), (audio, "narration audio")):
+    for path, label in ((canonical_script, "canonical script"), (script, "narration source script"),
+                        (audio, "narration audio")):
         if not path.is_file():
             raise ValueError(f"narration gate: required {label} is missing: {path}")
     timings_path = Path(str(audio) + ".timings.json")
@@ -68,7 +73,8 @@ def validate_cycle_narration(project_file: str | Path, data: dict) -> dict:
             or not isinstance(timings.get("word_boundaries"), list)
             or not timings["word_boundaries"]):
         raise ValueError("narration gate: timing metadata does not match script/audio or lacks duration/word boundaries")
-    return {"script": script, "audio": audio, "timings": timings_path,
+    return {"script": script, "canonical_script": canonical_script,
+            "audio": audio, "timings": timings_path,
             "source": source_path, "audio_sha256": audio_hash,
             "script_sha256": script_hash, "timings_sha256": timings_hash,
             "metadata": timings}

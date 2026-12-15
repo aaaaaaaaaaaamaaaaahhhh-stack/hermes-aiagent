@@ -91,28 +91,32 @@ class CycleRecovery:
         narration_valid = False
         try:
             narration_path = self._inside_cycle(manifest.get("narration", ""))
+            narration_script_path = self._inside_cycle(
+                manifest.get("narration_script_path") or manifest.get("script_path", "")
+            )
             source_path = narration_path.with_suffix(narration_path.suffix + ".source.json")
             timing_path = narration_path.with_suffix(narration_path.suffix + ".timings.json")
             source = json.loads(source_path.read_text(encoding="utf-8"))
             timing = json.loads(timing_path.read_text(encoding="utf-8"))
             narration_hash = sha256_file(narration_path)
+            narration_script_hash = sha256_file(narration_script_path)
             narration_valid = bool(
                 script_hash
                 and source.get("provider") == "edge-tts"
                 and source.get("generator") == "production/edge_tts_narration.py"
                 and source.get("voice") == "en-US-AndrewNeural"
                 and source.get("output") == str(narration_path)
-                and source.get("script_path") == str(script_path)
+                and source.get("script_path") == str(narration_script_path)
                 and source.get("sha256") == narration_hash
-                and source.get("script_sha256") == script_hash
+                and source.get("script_sha256") == narration_script_hash
                 and source.get("timings_path") == str(timing_path)
                 and source.get("timings_sha256") == sha256_file(timing_path)
                 and timing.get("audio_sha256") == narration_hash
-                and timing.get("script_sha256") == script_hash
+                and timing.get("script_sha256") == narration_script_hash
                 and timing.get("generator") == "production/edge_tts_narration.py"
                 and timing.get("voice") == "en-US-AndrewNeural"
                 and timing.get("audio_path") == str(narration_path)
-                and timing.get("script_path") == str(script_path)
+                and timing.get("script_path") == str(narration_script_path)
                 and isinstance(timing.get("audio_duration_s"), (int, float))
                 and timing.get("audio_duration_s", 0) > 0
                 and bool(timing.get("word_boundaries"))

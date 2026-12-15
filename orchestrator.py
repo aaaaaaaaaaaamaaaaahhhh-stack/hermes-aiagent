@@ -7,6 +7,7 @@ import json
 import hashlib
 import subprocess
 import tempfile
+import shutil
 import sys
 import time
 import threading
@@ -837,6 +838,16 @@ Output only spoken narration in the script file; do not modify any other cycle f
 def _try_agnes_visual(common, *, selected_topic, research_path, strategy_path,
                       script_path, manifest_path, output_path):
     prompt_path = manifest_path.parent / "agnes_video_prompt.txt"
+    try:
+        strategy = json.loads(Path(strategy_path).read_text(encoding="utf-8"))
+        selected_hook = str(strategy.get("selected_hook") or "").strip()
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        selected_hook = ""
+    if not selected_hook:
+        activity("production", "agnes_video_generation", "WARNING", {
+            "fallback": "visual_storyboard",
+        }, error="selected hook is unavailable for the Agnes dialogue handoff")
+        return False
     prompt_request = common + f"""
 STAGE 4A — AGNES AI VISUAL PROMPT
 Read {research_path}, {strategy_path}, and the complete spoken script in {script_path}. Build a
@@ -860,13 +871,14 @@ and physically coherent motion. Maintain the same characters and location for th
 CONTINUOUS 12-SECOND ACTION: begin with a third-person observer view of two friends in a real-life
 conversation related to the script. Let the characters speak a brief, natural exchange with audible
 original Agnes voices and matching facial animation. One character then starts explaining the
-psychological point aloud while still in the interaction. Only after that explanation has audibly
-begun, smoothly move the camera around to a front-facing medium close-up of that explainer, without
-a cut. The character looks into the lens and continues speaking directly to the viewer like a teacher,
-with clear gestures and a faithful visual metaphor. Give the explainer a concise line that naturally
-leads into further explanation after the clip; do not rush or try to speak the full script in 12
-seconds. Provide concise time ranges totaling exactly 12 seconds: conversation first, explanation
-begins, camera shift after speech starts, then front-facing direct-to-viewer explanation.
+psychological point aloud while still in the interaction. The explainer's first direct-to-camera
+line must be this exact selected hook: "{selected_hook}". Use that hook only once in the clip; do
+not recite or paraphrase the remaining narration script. Only after the hook has audibly begun,
+smoothly move the camera around to a front-facing medium close-up of that explainer, without a cut.
+The character looks into the lens and continues teaching with gestures and a faithful visual metaphor,
+but leaves the rest of the explanation unfinished for the narration that follows the clip. Provide
+time ranges totaling exactly 12 seconds: conversation first, the exact hook begins, camera shift
+after speech starts, then a brief visual-only teaching continuation.
 
 CAMERA AND LIGHT: state the third-person composition for the opening dialogue, then the smooth move
 to a front-facing direct-to-viewer shot of the character after the explanation has started. Keep the
@@ -875,10 +887,9 @@ person POV. Include lens/depth impression, key/fill/rim lighting, contrast, and 
 safe-area readability. The move is continuous, not a cut. Avoid frantic motion or sudden reframing.
 
 EXCLUSIONS: no captions, text, letters, logos, watermarks, background score, or external voice-over.
-Generate only the characters' brief in-scene dialogue and natural matching scene sound; preserve
-Agnes's original audio in the final video. The canonical narration and music are added after the
-Agnes clip ends. Keep speech concise so the later narration can continue the explanation without
-overlapping the Agnes audio. Return only the finished prompt, under 350 words.
+Generate only the characters' brief in-scene dialogue, the exact selected hook once, and natural
+matching scene sound; preserve Agnes's original audio in the final video. The remaining canonical
+narration and music begin after the Agnes clip ends. Return only the finished prompt, under 350 words.
 Save it at exactly {prompt_path}; do not edit the manifest or generate video in this prompt stage.
 End with AGNES_PROMPT_FILE={prompt_path}.
 """
@@ -1137,6 +1148,111 @@ def _append_agnes_pexels_tail(*, selected_topic, script_path, narration_timings_
         return False
 
 
+def _make_agnes_narration_continuation(*, script_path, strategy_path, narration_path,
+                                       full_duration_s, manifest_path):
+    """Replace full-script TTS with only the text after Agnes's exact spoken hook."""
+    cycle_dir = Path(manifest_path).parent.resolve()
+    script_path = Path(script_path).resolve(strict=True)
+    narration_path = Path(narration_path).resolve(strict=True)
+    timings_path = Path(str(narration_path) + ".timings.json")
+    source_path = Path(str(narration_path) + ".source.json")
+    strategy = json.loads(Path(strategy_path).read_text(encoding="utf-8"))
+    hook = str(strategy.get("selected_hook") or "").strip()
+    script = script_path.read_text(encoding="utf-8").strip()
+    script_words = list(re.finditer(r"[\w]+(?:['’][\w]+)*", script, flags=re.UNICODE))
+    hook_words = list(re.finditer(r"[\w]+(?:['’][\w]+)*", hook, flags=re.UNICODE))
+    if not hook_words or len(script_words) <= len(hook_words):
+        raise ValueError("selected hook cannot be split from a non-empty narration continuation")
+    if ([item.group(0).casefold() for item in script_words[:len(hook_words)]]
+            != [item.group(0).casefold() for item in hook_words]):
+        raise ValueError("the canonical script does not begin with the exact selected hook")
+
+    original_timings = json.loads(timings_path.read_text(encoding="utf-8"))
+    timed_tokens = []
+    for boundary in original_timings.get("word_boundaries", []):
+        words = re.findall(r"[\w]+(?:['’][\w]+)*", str(boundary.get("text", "")), flags=re.UNICODE)
+        timed_tokens.extend((word, float(boundary.get("end_s", 0))) for word in words)
+    if ([word.casefold() for word, _ in timed_tokens]
+            != [item.group(0).casefold() for item in script_words]):
+        raise ValueError("full narration timings do not align to the canonical script")
+    hook_end_s = max(end for _, end in timed_tokens[:len(hook_words)])
+    continuation = script[script_words[len(hook_words) - 1].end():].lstrip(" \t,;:.?!—–-…\n")
+    continuation_path = cycle_dir / "narration_continuation.txt"
+    if continuation_path.parent != cycle_dir or _spoken_word_count(continuation) < 20:
+        raise ValueError("remaining script is too short for a distinct Agnes narration continuation")
+    continuation_path.write_text(continuation + "\n", encoding="utf-8")
+
+    with tempfile.TemporaryDirectory(prefix="agnes-narration-", dir=cycle_dir) as backup_dir:
+        backups = []
+        for path in (narration_path, timings_path, source_path):
+            backup = Path(backup_dir) / path.name
+            shutil.copy2(path, backup)
+            backups.append((path, backup))
+        try:
+            result = subprocess.run([
+                str(HERMES_PYTHON), str(BASE_DIR / "production" / "edge_tts_narration.py"),
+                str(continuation_path), str(narration_path),
+            ], cwd=BASE_DIR, capture_output=True, text=True, check=False, timeout=300)
+            if result.stdout:
+                log(result.stdout.strip()[-1200:])
+            if result.returncode != 0:
+                if result.stderr:
+                    log(result.stderr.strip()[-1200:])
+                raise RuntimeError("canonical Edge TTS failed for the post-Agnes continuation")
+
+            continuation_timings = json.loads(timings_path.read_text(encoding="utf-8"))
+            continuation_duration = float(continuation_timings.get("audio_duration_s") or 0)
+            expected_total = hook_end_s + continuation_duration
+            if (not MIN_NARRATION_DURATION_SECONDS <= expected_total < MAX_NARRATION_DURATION_SECONDS
+                    or abs(expected_total - full_duration_s) > 1.5):
+                raise ValueError(
+                    f"Agnes hook plus continuation is {expected_total:.3f}s versus the original "
+                    f"{full_duration_s:.3f}s; combined speech must remain 12 to under 15 seconds"
+                )
+            for path, backup in backups:
+                shutil.copy2(backup, cycle_dir / f"full_script_{path.name}")
+        except Exception:
+            for path, backup in backups:
+                shutil.copy2(backup, path)
+            continuation_path.unlink(missing_ok=True)
+            raise
+    project = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+    project["narration_script_path"] = str(continuation_path)
+    project["agnes_spoken_hook"] = hook
+    project["agnes_hook_duration_s"] = round(hook_end_s, 3)
+    project["narration_total_spoken_duration_s"] = round(expected_total, 3)
+    atomic_json(manifest_path, project)
+    activity("production", "agnes_narration_continuation", "SUCCESS", {
+        "spoken_hook_words": len(hook_words),
+        "continuation_words": _spoken_word_count(continuation),
+        "hook_duration_s": round(hook_end_s, 3),
+        "continuation_duration_s": round(continuation_duration, 3),
+        "combined_spoken_duration_s": round(expected_total, 3),
+    })
+    log(f"AGNES_NARRATION_HANDOFF=hook_once; remaining_words={_spoken_word_count(continuation)}; "
+        f"combined_spoken_s={expected_total:.3f}")
+    return continuation_duration, continuation_path
+
+
+def _restore_full_script_narration(narration_path, manifest_path):
+    """Restore full TTS evidence if an Agnes-only continuation cannot be rendered."""
+    narration_path = Path(narration_path)
+    cycle_dir = Path(manifest_path).parent
+    for path in (narration_path,
+                 Path(str(narration_path) + ".timings.json"),
+                 Path(str(narration_path) + ".source.json")):
+        backup = cycle_dir / f"full_script_{path.name}"
+        if not backup.is_file():
+            raise FileNotFoundError(f"full-script narration backup is missing: {backup}")
+        shutil.copy2(backup, path)
+    project = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+    project.pop("narration_script_path", None)
+    project.pop("agnes_spoken_hook", None)
+    project.pop("agnes_hook_duration_s", None)
+    project.pop("narration_total_spoken_duration_s", None)
+    atomic_json(manifest_path, project)
+
+
 def _load_staged_metadata(path, base_manifest=None):
     """Read staged metadata or a manifest, tolerating chat footers and rewrites.
 
@@ -1354,7 +1470,7 @@ CURRENT-CYCLE CONTEXT:
 GLOBAL EDITORIAL RULES:
 - Channel niche: everyday social psychology, human behaviour, relationships, social dynamics, communication, and practical social skills.
 - Audience: English-speaking young people ages 12–30. Use recognizable everyday situations and plain, engaging English.
-- Spoken narration must be 12–15 seconds and must never be shorter than 12 seconds. When Agnes succeeds, play its full 12-second silent visual first, then start the complete narration over Pexels; the finished video will be about 24–27 seconds. Without Agnes, use the existing 12–15 second narrated storyboard flow.
+- Keep the full scripted speech, including the exact Agnes hook, between 12 and 15 seconds. When Agnes succeeds, the character speaks the selected hook once in the clip, then canonical narration continues from the next script word over Pexels. Preserve Agnes dialogue audio and never replay the hook in TTS.
 - Never invent research findings, statistics, sources, experts, trends, or causal claims.
 - Keep each Short focused on one useful point, with no intro, padding, or extended transitions.
 - Hook from frame zero: immediate spoken line, visible action/reaction, emotion triggering like curious shock or happy or sad feeling , and concise on-screen text. No intro, logo, greeting, or fade-in.
@@ -1394,8 +1510,8 @@ For each hook candidate include format, exact_line, visual_opening, clarity, cur
 emotional_relevance, credibility, and immediate_comprehension. Select one strongest truthful
 hook and record selected_hook, selected_hook_format, and selection_reason. Include no fake
 urgency, unsupported authority, or sensational claims. Keep the promise narrow enough to fulfil
-in a 12–15 second narration of 30–36 spoken words. If Agnes succeeds, its silent clip plays first,
-then the complete voice-over continues on Pexels footage.
+in a 12–15 second spoken script of 30–40 words. If Agnes succeeds, it speaks the selected hook once
+and the following voice-over continues only with the remaining script on Pexels footage.
 Do not write the full script or choose titles yet.
 End your response with STRATEGY_FILE={strategy_path}.
 """
@@ -1417,9 +1533,10 @@ Use the selected hook verbatim as the first spoken line. Explain one idea clearl
 two familiar examples, preserve factual caveats, and deliver the promised payoff. Write natural
 spoken English, not an essay. Use purposeful commas and sentence breaks for natural breath
 pauses; avoid decorative ellipses and punctuation that could confuse narration alignment. Target
-30–36 spoken words and 12–15 seconds including pauses. The spoken narration must be
-at least 12 seconds and under 15 seconds. If Agnes succeeds, narration begins only after its
-12-second video has finished; do not put narration over that video.
+30–40 spoken words and 12–15 seconds including pauses. The complete spoken script must be
+at least 12 seconds and under 15 seconds. If Agnes succeeds, the selected hook is spoken once
+in-scene, then narration begins after the clip with only the remaining words; do not put narration
+over the Agnes audio.
 Use one concise example; do not pad or rush. Write only the spoken narration
 to {script_path}. Do not edit {manifest_path} or any other cycle file. Do not generate audio,
 download footage, render, or create titles in this stage. End with SCRIPT_FILE={script_path}.
@@ -1484,23 +1601,68 @@ download footage, render, or create titles in this stage. End with SCRIPT_FILE={
         manifest_path=manifest_path, output_path=output_path,
     )
 
-    # Add canonical narration only after the Agnes video has been generated.
+    # TTS first measures the full script; for Agnes, replace it with only the unspoken continuation.
     narration_duration_s = _generate_cycle_narration(
         script_path, narration_path, strategy_path,
     )
     if narration_duration_s is None:
         return False
+    full_script_duration_s = narration_duration_s
+    narration_script_path = script_path
+    if agnes_visual_ready:
+        try:
+            narration_duration_s, narration_script_path = _make_agnes_narration_continuation(
+                script_path=script_path, strategy_path=strategy_path,
+                narration_path=narration_path, full_duration_s=narration_duration_s,
+                manifest_path=manifest_path,
+            )
+        except (OSError, ValueError, TypeError, json.JSONDecodeError,
+                subprocess.SubprocessError, RuntimeError) as exc:
+            activity("production", "agnes_narration_continuation", "FAILED", {
+                "fallback": "visual_storyboard",
+            }, error=f"{type(exc).__name__}: {exc}")
+            log(f"AGNES_NARRATION_HANDOFF=FAILED; using visual storyboard ({type(exc).__name__}: {exc})")
+            backup_paths = [Path(manifest_path).parent / f"full_script_{Path(str(narration_path) + suffix).name}"
+                            for suffix in ("", ".timings.json", ".source.json")]
+            if all(path.is_file() for path in backup_paths):
+                try:
+                    _restore_full_script_narration(narration_path, manifest_path)
+                except (OSError, ValueError, TypeError, json.JSONDecodeError) as restore_exc:
+                    activity("production", "agnes_narration_continuation", "FAILED", error=restore_exc)
+                    return False
+            project = json.loads(manifest_path.read_text(encoding="utf-8"))
+            project["clips"] = []
+            project.pop("visual_generation", None)
+            project.pop("narration_start_offset_s", None)
+            project.pop("narration_script_path", None)
+            atomic_json(manifest_path, project)
+            agnes_visual_ready = False
     project = json.loads(manifest_path.read_text(encoding="utf-8"))
     project["narration"] = str(narration_path)
+    if agnes_visual_ready:
+        project["narration_script_path"] = str(narration_script_path)
     atomic_json(manifest_path, project)
     if agnes_visual_ready:
         agnes_visual_ready = _append_agnes_pexels_tail(
             selected_topic=selected_topic,
-            script_path=script_path,
+            script_path=narration_script_path,
             narration_timings_path=Path(str(narration_path) + ".timings.json"),
             narration_duration_s=narration_duration_s,
             manifest_path=manifest_path,
         )
+        if not agnes_visual_ready:
+            try:
+                _restore_full_script_narration(narration_path, manifest_path)
+                narration_script_path = script_path
+                narration_duration_s = full_script_duration_s
+                log("AGNES_NARRATION_HANDOFF=restored_full_script_for_storyboard_fallback")
+            except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+                activity("production", "agnes_narration_continuation", "FAILED", error=exc)
+                log(f"STAGE_FAILED=narration; could not restore full-script narration: {exc}")
+                return False
+        else:
+            for backup in Path(manifest_path).parent.glob("full_script_narration.mp3*"):
+                backup.unlink(missing_ok=True)
 
     # 5. Storyboard and acquire footage; choose the mandatory mood-matched music.
     footage_context = """

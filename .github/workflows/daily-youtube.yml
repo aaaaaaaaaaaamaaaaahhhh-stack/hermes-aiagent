@@ -162,6 +162,7 @@ jobs:
           files=(
             agent_runtime.py
             activity_monitor.py
+            cycle_recovery.py
             orchestrator.py
             topic_selector.py
             daily_upload_ledger.py
@@ -174,6 +175,7 @@ jobs:
             production/artifact_reuse.py
             production/edge_tts_narration.py
             production/narration_timeline.py
+            production/narration_validation.py
             production/audio_mixer.py
             production/video_editor.py
             production/publish_slots.py
