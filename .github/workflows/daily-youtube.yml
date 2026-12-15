@@ -67,11 +67,13 @@ jobs:
             exit 2
           fi
           if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
-            case "$(TZ=Europe/London date +%H)" in
-              04) HERMES_DAILY_UPLOAD_SLOT=morning ;;
-              14) HERMES_DAILY_UPLOAD_SLOT=evening ;;
-              *) echo "This UTC cron does not match a UK publishing run; skipping."; exit 0 ;;
-            esac
+            uk_hour="$(TZ=Europe/London date +%H)"
+            if (( 10#$uk_hour < 12 )); then
+              HERMES_DAILY_UPLOAD_SLOT=morning
+            else
+              HERMES_DAILY_UPLOAD_SLOT=evening
+            fi
+            echo "Scheduled production run at UK hour ${uk_hour}; slot selection will defer to the next open future slot when needed."
           else
             HERMES_DAILY_UPLOAD_SLOT="${UPLOAD_SLOT:-morning}"
           fi
