@@ -170,6 +170,7 @@ jobs:
             youtube_scheduler.py
             continuous_agent.py
             growth_workspace/scheduler.json
+            audio/music_config.json
             research/daily_trend_manager.py
             production/agnes_video.py
             production/artifact_reuse.py

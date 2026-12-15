@@ -16,6 +16,11 @@
       "makeup": 1.0
     }
   },
+  "voice_loudness": {
+    "target_lufs": -16.0,
+    "true_peak_db": -1.5,
+    "loudness_range_lu": 11.0
+  },
   "music": {
     "default_mood": "cinematic",
     "default_energy": 0.45,

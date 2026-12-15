@@ -249,6 +249,12 @@ def build_filter_graph(duration: float, music_volume: float, sfx_events: list[di
     fades = config.get("fades", {})
     music_settings = config.get("music", {})
     master = config.get("master", {})
+    voice_loudness = config.get("voice_loudness", {})
+    loudness_filter = (
+        f"loudnorm=I={_signed(voice_loudness.get('target_lufs'), -16):g}:"
+        f"TP={_signed(voice_loudness.get('true_peak_db'), -1.5):g}:"
+        f"LRA={max(1.0, _num(voice_loudness.get('loudness_range_lu'), 11)):g}"
+    )
     narration_offset_s = max(0.0, float(narration_offset_s))
     inputs = ["-i", "{narration}", "-stream_loop", "-1", "-i", "{music}"]
     has_agnes_audio = agnes_audio_path is not None
@@ -262,7 +268,8 @@ def build_filter_graph(duration: float, music_volume: float, sfx_events: list[di
         f"acompressor=threshold={_signed(compressor.get('threshold_db'), -20)}dB:"
         f"ratio={max(1.0, _num(compressor.get('ratio'), 2))}:"
         f"attack={_num(compressor.get('attack_ms'), 8)}:release={_num(compressor.get('release_ms'), 120)}:"
-        f"makeup={_num(compressor.get('makeup'), 1)},aresample={int(master.get('sample_rate', 48000))},"
+        f"makeup={_num(compressor.get('makeup'), 1)},{loudness_filter},"
+        f"aresample={int(master.get('sample_rate', 48000))},"
         f"asetpts=N/SR/TB,{f'adelay={int(round(narration_offset_s * 1000))}:all=1,' if narration_offset_s else ''}"
         f"volume=1,asplit={narration_splits}[narr_sc][narr_mix]{narration_labels};"
     ]
@@ -275,7 +282,7 @@ def build_filter_graph(duration: float, music_volume: float, sfx_events: list[di
         )
         filters.append(
             f"[3:a]aresample={int(master.get('sample_rate', 48000))},"
-            f"atrim=duration={agnes_duration:.6f},asetpts=PTS-STARTPTS,volume=1,"
+            f"atrim=duration={agnes_duration:.6f},asetpts=PTS-STARTPTS,{loudness_filter},volume=1,"
             "asplit=2[agnes_mix][agnes_sc];"
             "[agnes_sc][narr_sc]amix=inputs=2:duration=longest:normalize=0[sidechain];"
         )

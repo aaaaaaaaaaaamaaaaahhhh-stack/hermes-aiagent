@@ -868,23 +868,24 @@ animation, polished cinematic shading, never live action, photorealistic, or doc
 Use expressive believable characters, specific wardrobe and props, tactile materials, natural acting,
 and physically coherent motion. Maintain the same characters and location for the full clip.
 
-CONTINUOUS 12-SECOND ACTION: begin with a third-person observer view of two friends in a real-life
-conversation related to the script. Let the characters speak a brief, natural exchange with audible
-original Agnes voices and matching facial animation. One character then starts explaining the
-psychological point aloud while still in the interaction. The explainer's first direct-to-camera
-line must be this exact selected hook: "{selected_hook}". Use that hook only once in the clip; do
-not recite or paraphrase the remaining narration script. Only after the hook has audibly begun,
-smoothly move the camera around to a front-facing medium close-up of that explainer, without a cut.
-The character looks into the lens and continues teaching with gestures and a faithful visual metaphor,
-but leaves the rest of the explanation unfinished for the narration that follows the clip. Provide
-time ranges totaling exactly 12 seconds: conversation first, the exact hook begins, camera shift
-after speech starts, then a brief visual-only teaching continuation.
+CONTINUOUS 12-SECOND ACTION: start with a candid, natural observer view of two friends focused on
+their own conversation and ordinary action. Let them complete a small, believable interaction with
+natural pauses, gestures, audible original Agnes voices, and matching facial animation; neither looks
+at or performs for the camera. At a clear story point, one character starts explaining the
+psychological point aloud. The explainer's first explanatory line must be this exact selected hook:
+"{selected_hook}". As that line begins, smoothly move the camera into a front-facing, direct-to-viewer
+teaching shot without a cut. The camera now represents the viewer's perspective: the speaker looks
+into the lens, addresses "you" naturally, and acts as the narrator, using clear gestures and a faithful
+visual metaphor. Use the hook only once; do not recite or paraphrase the remaining script. Leave its
+explanation unfinished for the narration that follows the clip. Provide time ranges totaling exactly
+12 seconds: candid conversation/action first, explanatory hook begins, camera shift into the viewer-
+addressing shot, then brief visual teaching continuation.
 
-CAMERA AND LIGHT: state the third-person composition for the opening dialogue, then the smooth move
-to a front-facing direct-to-viewer shot of the character after the explanation has started. Keep the
-camera perspective external; the character addresses the lens without turning the scene into first-
-person POV. Include lens/depth impression, key/fill/rim lighting, contrast, and central vertical
-safe-area readability. The move is continuous, not a cut. Avoid frantic motion or sudden reframing.
+CAMERA AND LIGHT: state the candid observer composition for the opening, keeping the camera outside
+the friends' interaction. Then show the smooth move to the speaker's front-facing viewer-perspective
+teaching shot once the hook starts. The speaker addresses the viewer as "you" through the lens. Include
+lens/depth impression, key/fill/rim lighting, contrast, and central vertical safe-area readability.
+The move is continuous, not a cut. Avoid frantic motion and sudden reframing.
 
 EXCLUSIONS: no captions, text, letters, logos, watermarks, background score, or external voice-over.
 Generate only the characters' brief in-scene dialogue, the exact selected hook once, and natural
