@@ -230,61 +230,8 @@ def cleanup_old_storage(
         if isinstance(raw_path, str) and raw_path:
             catalog_by_path[Path(raw_path).expanduser().resolve()] = (key, item)
 
-    deleted_catalog_keys: set[str] = set()
-    cutoff_epoch = cutoff.timestamp()
-    for root in (footage_dir, downloaded_dir):
-        if not root.exists():
-            continue
-        resolved_root = root.resolve()
-        for path in root.rglob("*"):
-            if not path.is_file() or path.is_symlink() or path.suffix.lower() not in VIDEO_EXTENSIONS:
-                continue
-            if root == footage_dir and not PEXELS_FILE.fullmatch(path.name):
-                continue
-            resolved_path = path.resolve()
-            if resolved_path in protected_clip_paths:
-                continue
-            try:
-                resolved_path.relative_to(resolved_root)
-                stat = path.stat()
-            except (OSError, ValueError):
-                continue
-            if stat.st_mtime > cutoff_epoch:
-                continue
-
-            catalog_entry = catalog_by_path.get(resolved_path)
-            catalog_key, item = catalog_entry if catalog_entry else ("", {})
-            last_used = _catalog_timestamp(item)
-            if last_used is not None and last_used >= cutoff_epoch:
-                continue
-            try:
-                use_count = int(item.get("use_count", 0) or 0)
-            except (TypeError, ValueError):
-                continue
-            if use_count > 0 and last_used is None:
-                continue
-            if unknown_manifest:
-                continue
-
-            size = stat.st_size
-            if not dry_run:
-                try:
-                    path.unlink()
-                except OSError as exc:
-                    errors.append(f"could not remove footage file {path}: {exc}")
-                    continue
-                if catalog_key:
-                    deleted_catalog_keys.add(catalog_key)
-            result["footage_files_pruned"] += 1
-            result["footage_bytes_freed"] += size
-
-    if deleted_catalog_keys and not dry_run:
-        for key in deleted_catalog_keys:
-            catalog.pop(key, None)
-        try:
-            _write_catalog(catalog_path, catalog)
-        except OSError as exc:
-            errors.append(f"could not update footage catalog: {exc}")
+    # Existing footage is the offline fallback library; never prune user footage.
+    result["footage_files_preserved"] = True
 
     return result
 

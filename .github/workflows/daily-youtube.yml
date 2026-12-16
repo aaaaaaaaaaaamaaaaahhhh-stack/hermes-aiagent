@@ -181,6 +181,8 @@ jobs:
             production/video_editor.py
             production/publish_slots.py
             production/storage_cleanup.py
+            production/footage_search.py
+            production/pexels_downloader.py
             scripts/daily_youtube.py
           )
           remote_has_git="$(gh codespace ssh --codespace "$CODESPACE_NAME" -- \

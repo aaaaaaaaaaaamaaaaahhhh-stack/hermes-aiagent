@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -105,6 +106,9 @@ def search(query):
         # HARD QUALITY GATE:
         # Only high-quality native portrait footage enters normal search.
         if not is_vertical_quality_clip(item):
+            continue
+        filename = str(item.get("filename") or Path(str(item.get("path", ""))).name)
+        if not re.match(r"^pexels[_-]\d+", filename, flags=re.IGNORECASE):
             continue
 
         text = " ".join([

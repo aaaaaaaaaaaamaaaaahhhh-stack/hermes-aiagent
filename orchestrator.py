@@ -600,9 +600,10 @@ def _repair_unavailable_footage(project, manifest_path):
         if not directory.is_dir():
             continue
         for path in sorted(directory.rglob("*")):
-            if not path.is_file() or path.suffix.lower() not in {
+            if (not path.is_file() or not path.name.casefold().startswith("pexels_")
+                    or path.suffix.lower() not in {
                 ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v",
-            }:
+            }):
                 continue
             try:
                 resolved = path.resolve(strict=True)
@@ -615,7 +616,7 @@ def _repair_unavailable_footage(project, manifest_path):
                 candidates.append(resolved)
 
     if not candidates:
-        raise FileNotFoundError("storyboard footage is missing and no valid local portrait clips are available")
+        raise FileNotFoundError("storyboard footage is missing and no existing vertical Pexels clips are available")
 
     replacements = []
     candidate_uses = {path: 0 for path in candidates}
@@ -1063,6 +1064,32 @@ for the tool result and report its video_path. End with AGNES_VIDEO_FILE={genera
     return True
 
 
+def _search_existing_vertical_pexels(query):
+    """Select a downloaded Pexels portrait clip without contacting a downloader."""
+    result = subprocess.run([
+        str(HERMES_PYTHON), str(BASE_DIR / "production" / "footage_search.py"), *query.split(),
+    ], cwd=BASE_DIR, capture_output=True, text=True, check=False, timeout=90)
+    output = result.stdout or ""
+    if output:
+        log("LOCAL_PEXELS_SEARCH=" + output.strip()[-1400:])
+    candidates = []
+    for line in output.splitlines():
+        match = re.search(r"(?:^|\|\s*)path=(.+?)\s*$", line)
+        if match:
+            candidates.append(Path(match.group(1).strip()))
+    for path in candidates:
+        try:
+            resolved = path.resolve(strict=True)
+            duration, width, height, orientation = probe_footage(resolved)
+        except (OSError, ValueError, TypeError):
+            continue
+        if (resolved.is_file() and resolved.name.casefold().startswith("pexels_")
+                and duration >= 2 and width >= 720 and height >= 1280
+                and orientation in {"vertical", "portrait"}):
+            return resolved
+    return None
+
+
 def _append_agnes_pexels_tail(*, selected_topic, script_path, narration_timings_path,
                               narration_duration_s, manifest_path):
     """Create the post-Agnes Pexels scene for the complete delayed voice-over."""
@@ -1100,19 +1127,12 @@ def _append_agnes_pexels_tail(*, selected_topic, script_path, narration_timings_
             "voiceover_words": len(token_matches),
         })
         query = " ".join(f"{selected_topic} {tail_phrase}".split()[:14])
-        tail_result = subprocess.run([
-            str(HERMES_PYTHON), str(BASE_DIR / "production" / "pexels_downloader.py"), query,
-        ], cwd=BASE_DIR, capture_output=True, text=True, check=False, timeout=240)
-        tail_output = tail_result.stdout or ""
-        if tail_output:
-            log("AGNES_PEXELS_TAIL_LOG=" + tail_output.strip()[-1600:])
-        match = re.search(r"^PEXELS_DOWNLOADED_CLIP=(.+)$", tail_output, flags=re.MULTILINE)
-        if tail_result.returncode != 0 or not match:
-            raise RuntimeError(
-                "Pexels did not return a continuation clip: "
-                + ((tail_result.stderr or tail_output).strip()[-500:] or "no clip path reported")
-            )
-        pexels_path = Path(match.group(1).strip()).resolve(strict=True)
+        pexels_path = _search_existing_vertical_pexels("drone aerial landscape nature")
+        if pexels_path is None:
+            log("LOCAL_PEXELS_DRONE_NOT_FOUND=true; trying existing topic-matched vertical clips")
+            pexels_path = _search_existing_vertical_pexels(query)
+        if pexels_path is None:
+            raise FileNotFoundError("no existing vertical Pexels clip matched the drone or topic search")
         pexels_duration, width, height, orientation = probe_footage(pexels_path)
         if (not pexels_path.is_file() or pexels_duration < 2
                 or width < 720 or height < 1280 or orientation != "vertical"):
@@ -1698,12 +1718,9 @@ download footage, render, or create titles in this stage. End with SCRIPT_FILE={
     footage_context = """
 FOOTAGE RULES:
 - Search local footage semantically for each scene using production/footage_search.py.
-- When no suitable local match is found for a scene, download relevant native-portrait footage
-  using production/pexels_downloader.py with scene-specific search terms. Do not hardcode a
-  particular footage filename or substitute an unrelated clip. If you select a downloaded clip,
-  include the exact path reported by the downloader in clips[].path. Prefer 1080x1920; never
-  intentionally download landscape. If the download or search fails, do not repeat the same
-  failed command; continue with the best suitable existing local footage and report the failure.
+- Use only existing local Pexels videos with vertical resolution of at least 720x1280. Prefer
+  relevant existing drone footage. Never download or fetch new footage. If no drone or close topic
+  match exists, select the closest suitable existing vertical Pexels clip.
 - Use multiple relevant moving clips; never use a static image as the primary visual.
 - For relationships/social dynamics, prefer relevant adult interactions and non-explicit footage.
 - Change visual source about every 2–3 seconds; map each clip to the exact next contiguous script passage.
@@ -1722,8 +1739,9 @@ STAGE 4 — VISUAL STORYBOARD, FOOTAGE, MUSIC AND SFX PLAN
 Read {research_path}, {strategy_path}, and {script_path}. Inspect the active renderer's actual
 manifest schema before adding renderer-specific fields. Update ONLY the visual/audio production
 fields in the existing canonical manifest {manifest_path}; preserve cycle_id, selected_topic,
-script_path, hook, retention, and output. Search and select footage, downloading relevant Pexels portrait footage for any scene without a
-suitable local match, and populate clips with path, duration, scene, narration_text, visual_role,
+script_path, hook, retention, and output. Search and select existing local vertical Pexels footage
+only; do not download footage. Prefer suitable existing drone shots. Populate clips with path,
+duration, scene, narration_text, visual_role,
 shot_type, motion, reframe, zoom, transition, caption, caption_y_fraction, caption_style, and
 emphasis as supported by the editor. Ensure all script passages are covered in order.
 {footage_context}
@@ -1775,6 +1793,11 @@ list the directory first, then read specific files. Do not edit or rebuild foota
             clip_paths = [item.resolve(strict=True) for item in raw_clip_paths]
             if any(not item.is_file() for item in clip_paths):
                 raise ValueError("every selected storyboard clip must resolve to a regular file")
+            non_pexels = [str(item) for item in clip_paths
+                          if not item.name.casefold().startswith("pexels_")]
+            if non_pexels:
+                raise ValueError("storyboard must use existing Pexels video files only: "
+                                 + ", ".join(non_pexels[:3]))
             # Validate selected storyboard sources; unselected search results need not exist.
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             activity("production", "visual_audio_handoff", "FAILED", error=exc)

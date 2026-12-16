@@ -121,13 +121,12 @@ def _run_command(argv: list[str]) -> dict[str, object]:
         allowed_scripts = {
             (ROOT / "production" / name).resolve() for name in (
                 "footage_search.py", "footage_usage.py", "footage_catalog.py",
-                "pexels_downloader.py",
             )
         } | {(ROOT / "audio" / "build_music_catalog.py").resolve()}
         if script not in allowed_scripts:
             raise ValueError("Python command is limited to the project's footage and music catalog tools")
         argv = [sys.executable, str(script), *argv[2:]]
-        timeout = 180 if script.name == "pexels_downloader.py" else 90
+        timeout = 90
     for arg in argv[1:]:
         if arg.startswith("/"):
             try:
@@ -343,8 +342,8 @@ def run_agent(prompt: str, required_tool: str | None = None) -> str | None:
         "Prefer web_search and web_open for research, cite exact public URLs in saved source notes, "
         "and use list_directory before reading uncertain paths. For Python commands pass argv arrays "
         "such as [python3, production/footage_search.py, ...]; no shell syntax is available. "
-        "For missing footage, use production/pexels_downloader.py with scene-specific search terms; "
-        "never hardcode or reuse a specific footage filename when a relevant match is unavailable. "
+        "Use existing local vertical Pexels videos only. Prefer a relevant existing drone shot. "
+        "Never download footage; if no close match exists, choose the best existing Pexels portrait clip. "
         "Follow the user's stage instructions exactly. Never claim an artifact was written unless "
         "write_file succeeded. Return a concise completion note and the requested marker."
     )

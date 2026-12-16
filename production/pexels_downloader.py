@@ -81,6 +81,9 @@ def build_search_queries(query):
 
 
 def download_video(query):
+    if os.environ.get("HERMES_ALLOW_FOOTAGE_DOWNLOADS", "false").strip().lower() != "true":
+        print("FOOTAGE_DOWNLOAD_DISABLED=true; production only uses existing local Pexels clips")
+        return False
     key = get_pexels_key()
     if not key:
         print("Error: PEXELS_API_KEY not found.")
