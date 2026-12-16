@@ -63,6 +63,20 @@ def _provider_error_detail(exc: requests.RequestException, limit: int = 700) -> 
     return text[:limit]
 
 
+def _normalize_messages_for_provider(messages, provider_name):
+    """Remove model-specific reasoning fields before replaying to Groq."""
+    if str(provider_name).casefold() != "groq":
+        return messages
+    normalized = []
+    for item in messages:
+        if isinstance(item, dict) and item.get("role") == "assistant":
+            item = dict(item)
+            item.pop("reasoning_content", None)
+            item.pop("reasoning", None)
+        normalized.append(item)
+    return normalized
+
+
 load_local_env()
 
 
@@ -405,6 +419,7 @@ def run_agent(prompt: str, required_tool: str | None = None) -> str | None:
             )
             if active_provider == 0 and providers[1]["key"]:
                 active_provider = 1
+                messages = _normalize_messages_for_provider(messages, providers[active_provider]["name"])
                 empty_responses = 0
                 print(
                     f"AI_AGENT_FAILOVER=NVIDIA->Groq; primary_error={error}", file=sys.stderr
@@ -441,6 +456,7 @@ def run_agent(prompt: str, required_tool: str | None = None) -> str | None:
             )
             if active_provider == 0 and providers[1]["key"]:
                 active_provider = 1
+                messages = _normalize_messages_for_provider(messages, providers[active_provider]["name"])
                 empty_responses = 0
                 print("AI_AGENT_FAILOVER=NVIDIA->Groq; primary returned empty responses", file=sys.stderr)
                 continue
