@@ -718,8 +718,18 @@ def _generate_cycle_narration(script_path, narration_path, strategy_path):
             result = subprocess.run(command, cwd=BASE_DIR, capture_output=True, text=True,
                                     check=False, timeout=300)
         except (OSError, subprocess.SubprocessError) as exc:
+            if attempt + 1 < max_attempts:
+                delay = min(120, 30 * (attempt + 1))
+                activity("production", "narration_generation", "WARNING", {
+                    "attempt": attempt + 1, "max_attempts": max_attempts,
+                    "retry_delay_s": delay,
+                }, error=f"transient Edge TTS process failure: {type(exc).__name__}: {exc}")
+                log(f"NARRATION_RETRY=process attempt={attempt + 1}/{max_attempts}; delay={delay}s; "
+                    f"error={type(exc).__name__}")
+                time.sleep(delay)
+                continue
             activity("production", "narration_generation", "FAILED", {
-                "attempt": attempt + 1,
+                "attempt": attempt + 1, "max_attempts": max_attempts,
             }, error=exc)
             return None
         if result.stdout:
@@ -727,8 +737,25 @@ def _generate_cycle_narration(script_path, narration_path, strategy_path):
         if result.returncode != 0:
             if result.stderr:
                 log(result.stderr.strip()[-1200:])
+            detail = (result.stderr or "") + "\n" + (result.stdout or "")
+            transient = any(token in detail.casefold() for token in (
+                "429", "wsserverhandshakeerror", "clienterror", "server disconnected",
+                "temporarily unavailable", "connection reset", "timed out",
+            ))
+            if transient and attempt + 1 < max_attempts:
+                delay = min(120, 30 * (attempt + 1))
+                activity("production", "narration_generation", "WARNING", {
+                    "exit_code": result.returncode, "attempt": attempt + 1,
+                    "max_attempts": max_attempts, "retry_delay_s": delay,
+                    "retryable": True,
+                }, error="transient canonical Edge TTS provider failure")
+                log(f"NARRATION_RETRY=provider attempt={attempt + 1}/{max_attempts}; "
+                    f"delay={delay}s; status={'429' if '429' in detail else 'transient'}")
+                time.sleep(delay)
+                continue
             activity("production", "narration_generation", "FAILED", {
                 "exit_code": result.returncode, "attempt": attempt + 1,
+                "max_attempts": max_attempts, "retryable": transient,
             }, error="canonical Edge TTS narration generation failed")
             return None
         if not narration_path.is_file() or not timings_path.is_file() or not source_path.is_file():
