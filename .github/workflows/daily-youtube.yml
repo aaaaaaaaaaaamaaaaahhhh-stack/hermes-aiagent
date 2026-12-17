@@ -213,10 +213,21 @@ jobs:
               "mkdir -p '/workspace/$(dirname "$file")' && cat > '/workspace/$file'"
           done
 
+          # A stale local inspect.py can shadow Python's standard-library module
+          # when git is unavailable and the Codespace retains unsynced files.
+          for shadow in /workspace/inspect.py /workspace/scripts/inspect.py /workspace/inspect /workspace/scripts/inspect; do
+            if [[ -e "$shadow" ]]; then
+              relative="${shadow#/workspace/}"
+              backup_path="/workspace/.sync-backup/${GITHUB_SHA}/python-shadow/$relative"
+              gh codespace ssh --codespace "$CODESPACE_NAME" -- \
+                "mkdir -p \"\$(dirname '$backup_path')\" && mv '$shadow' '$backup_path' && printf '%s\\n' 'PYTHON_SHADOW_BACKED_UP=$relative'"
+            fi
+          done
+
           if [[ "$RUN_MODE" == "production" ]]; then
             remote_mode=--run
           else
             remote_mode=--check
           fi
-          remote_command="cd /workspace && if [ -x .venv/bin/python ]; then py=.venv/bin/python; else py=python3; fi && HERMES_DAILY_UPLOAD_SLOT=$HERMES_DAILY_UPLOAD_SLOT PYTHONDONTWRITEBYTECODE=1 \"\$py\" scripts/daily_youtube.py $remote_mode"
+          remote_command="cd /workspace && if [ -x .venv/bin/python ]; then py=.venv/bin/python; else py=python3; fi && PYTHONDONTWRITEBYTECODE=1 \"\$py\" -c 'import inspect,sysconfig; from pathlib import Path; print(\"PYTHON_INSPECT_MODULE=\"+str(inspect.__file__)); assert Path(inspect.__file__).resolve() == (Path(sysconfig.get_path(\"stdlib\"))/\"inspect.py\").resolve() and hasattr(inspect, \"signature\"), \"Python inspect module is shadowed or incomplete\"' && HERMES_DAILY_UPLOAD_SLOT=$HERMES_DAILY_UPLOAD_SLOT PYTHONDONTWRITEBYTECODE=1 \"\$py\" scripts/daily_youtube.py $remote_mode"
           gh codespace ssh --codespace "$CODESPACE_NAME" -- "$remote_command"
