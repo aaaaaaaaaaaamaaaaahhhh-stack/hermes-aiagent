@@ -101,9 +101,109 @@ jobs:
             return 1
           }
 
+          # Codespaces SSH sometimes reports a proxy 502 as a generic HTTP 400.
+          # Retry idempotent setup/sync commands; keep the production invocation
+          # single-shot so a lost response cannot trigger a duplicate upload.
+          codespace_ssh_retry() {
+            local attempt output error_file rc
+            error_file="$(mktemp)"
+            for attempt in 1 2 3 4 5; do
+              : >"$error_file"
+              if [[ -n "${CODESPACE_SSH_STDIN_FILE:-}" ]]; then
+                if output="$(gh codespace ssh --codespace "$CODESPACE_NAME" -- "$@" \
+                  <"$CODESPACE_SSH_STDIN_FILE" 2>"$error_file")"; then
+                  cat "$error_file" >&2
+                  rm -f "$error_file"
+                  printf '%s' "$output"
+                  return 0
+                else
+                  rc=$?
+                fi
+              elif output="$(gh codespace ssh --codespace "$CODESPACE_NAME" -- "$@" \
+                2>"$error_file")"; then
+                cat "$error_file" >&2
+                rm -f "$error_file"
+                printf '%s' "$output"
+                return 0
+              else
+                rc=$?
+              fi
+
+              if ! grep -Eqi '502[[:space:]]+Bad Gateway|Bad Gateway|HTTP 5[0-9][0-9]|connection reset|connection refused|timed out' "$error_file" \
+                && ! grep -Eqi '502[[:space:]]+Bad Gateway|Bad Gateway|HTTP 5[0-9][0-9]|connection reset|connection refused|timed out' <<<"$output"; then
+                cat "$error_file" >&2
+                rm -f "$error_file"
+                return "$rc"
+              fi
+              if [[ "$attempt" -lt 5 ]]; then
+                echo "Transient Codespaces SSH gateway error; retry $attempt/5 in $((attempt * 3))s." >&2
+                sleep "$((attempt * 3))"
+              fi
+            done
+            cat "$error_file" >&2
+            rm -f "$error_file"
+            echo "Codespaces SSH failed after 5 transient-error retries." >&2
+            return "${rc:-1}"
+          }
+
+          gh_codespace_start() {
+            local attempt response rc
+            for attempt in 1 2 3 4 5; do
+              if response="$(gh api --include -X POST "/user/codespaces/${CODESPACE_NAME}/start" 2>&1)"; then
+                printf '%s\n' "$response"
+                return 0
+              else
+                rc=$?
+              fi
+              if ! grep -Eqi '502[[:space:]]+Bad Gateway|Bad Gateway|HTTP 5[0-9][0-9]' <<<"$response"; then
+                printf '%s\n' "$response" >&2
+                return "$rc"
+              fi
+              if [[ "$attempt" -lt 5 ]]; then
+                echo "Transient Codespaces start gateway error; retry $attempt/5 in $((attempt * 3))s." >&2
+                sleep "$((attempt * 3))"
+              fi
+            done
+            printf '%s\n' "$response" >&2
+            return "${rc:-1}"
+          }
+
+          codespace_ssh_run() {
+            local attempt output_file rc
+            output_file="$(mktemp)"
+            for attempt in 1 2 3 4 5; do
+              : >"$output_file"
+              set +e
+              gh codespace ssh --codespace "$CODESPACE_NAME" -- "$@" 2>&1 | tee "$output_file"
+              rc=${PIPESTATUS[0]}
+              set -e
+              if [[ "$rc" -eq 0 ]]; then
+                rm -f "$output_file"
+                return 0
+              fi
+              # This precise gh-prefixed HTML response means the request failed
+              # at the Codespaces gateway before a remote shell was established.
+              if ! grep -Fq 'gh: <html>' "$output_file" || ! grep -Fq '502 Bad Gateway' "$output_file"; then
+                rm -f "$output_file"
+                return "$rc"
+              fi
+              if [[ "$attempt" -lt 5 ]]; then
+                echo "Codespaces SSH tunnel returned a proxy 502; retry $attempt/5 in $((attempt * 3))s." >&2
+                sleep "$((attempt * 3))"
+              fi
+            done
+            rm -f "$output_file"
+            echo "Codespaces SSH tunnel failed after 5 proxy-502 retries; remote production was not started." >&2
+            return "${rc:-1}"
+          }
+
           started_by_workflow=false
+          payload_file=""
           stop_if_started() {
             rc=$?
+            if [[ -n "${payload_file:-}" ]]; then
+              rm -f "$payload_file"
+            fi
             if [[ "$started_by_workflow" == "true" ]]; then
               if ! gh api --silent -X POST "/user/codespaces/${CODESPACE_NAME}/stop" >/dev/null 2>&1; then
                 echo "Warning: this workflow started the Codespace but could not stop it." >&2
@@ -124,7 +224,7 @@ jobs:
             Available)
               ;;
             Shutdown|Stopped)
-              start_response="$(gh api --include -X POST "/user/codespaces/${CODESPACE_NAME}/start")"
+              start_response="$(gh_codespace_start)"
               start_status="$(sed -n '1s#^HTTP/[^ ]* \([0-9][0-9][0-9]\).*#\1#p' <<<"$start_response")"
               case "$start_status" in
                 200|202) started_by_workflow=true ;;
@@ -185,10 +285,10 @@ jobs:
             production/pexels_downloader.py
             scripts/daily_youtube.py
           )
-          remote_has_git="$(gh codespace ssh --codespace "$CODESPACE_NAME" -- \
+          remote_has_git="$(codespace_ssh_retry \
             'command -v git >/dev/null 2>&1 && printf true || printf false')"
           if [[ "$remote_has_git" == "true" ]]; then
-            dirty_files="$(gh codespace ssh --codespace "$CODESPACE_NAME" -- \
+            dirty_files="$(codespace_ssh_retry \
               "cd /workspace && git status --porcelain -- ${files[*]}")"
             if [[ -n "$dirty_files" ]]; then
               echo "Refusing to overwrite locally changed daily uploader files:" >&2
@@ -201,7 +301,7 @@ jobs:
           for file in "${files[@]}"; do
             if [[ "$remote_has_git" != "true" ]]; then
               backup_path="/workspace/.sync-backup/${GITHUB_SHA}/$file"
-              gh codespace ssh --codespace "$CODESPACE_NAME" -- \
+              codespace_ssh_retry \
                 "if [ -f '/workspace/$file' ]; then mkdir -p \"\$(dirname '$backup_path')\" && cp '/workspace/$file' '$backup_path'; fi"
             fi
             encoded="$(gh_api_json "/repos/${GITHUB_REPOSITORY}/contents/${file}?ref=${GITHUB_SHA}" | jq -r '.content // empty')"
@@ -209,8 +309,12 @@ jobs:
               echo "Unable to resolve repository file: $file" >&2
               exit 2
             fi
-            printf '%s' "$encoded" | base64 --decode | gh codespace ssh --codespace "$CODESPACE_NAME" -- \
-              "mkdir -p '/workspace/$(dirname "$file")' && cat > '/workspace/$file'"
+            payload_file="$(mktemp)"
+            printf '%s' "$encoded" | base64 --decode >"$payload_file"
+            CODESPACE_SSH_STDIN_FILE="$payload_file" codespace_ssh_retry \
+              "mkdir -p '/workspace/$(dirname "$file")' && cat > '/workspace/$file'" < /dev/null
+            rm -f "$payload_file"
+            payload_file=""
           done
 
           # A stale local inspect.py can shadow Python's standard-library module
@@ -219,7 +323,7 @@ jobs:
             if [[ -e "$shadow" ]]; then
               relative="${shadow#/workspace/}"
               backup_path="/workspace/.sync-backup/${GITHUB_SHA}/python-shadow/$relative"
-              gh codespace ssh --codespace "$CODESPACE_NAME" -- \
+              codespace_ssh_retry \
                 "mkdir -p \"\$(dirname '$backup_path')\" && mv '$shadow' '$backup_path' && printf '%s\\n' 'PYTHON_SHADOW_BACKED_UP=$relative'"
             fi
           done
@@ -230,4 +334,4 @@ jobs:
             remote_mode=--check
           fi
           remote_command="cd /workspace && if [ -x .venv/bin/python ]; then py=.venv/bin/python; else py=python3; fi && PYTHONDONTWRITEBYTECODE=1 \"\$py\" -c 'import inspect,sysconfig; from pathlib import Path; print(\"PYTHON_INSPECT_MODULE=\"+str(inspect.__file__)); assert Path(inspect.__file__).resolve() == (Path(sysconfig.get_path(\"stdlib\"))/\"inspect.py\").resolve() and hasattr(inspect, \"signature\"), \"Python inspect module is shadowed or incomplete\"' && HERMES_DAILY_UPLOAD_SLOT=$HERMES_DAILY_UPLOAD_SLOT PYTHONDONTWRITEBYTECODE=1 \"\$py\" scripts/daily_youtube.py $remote_mode"
-          gh codespace ssh --codespace "$CODESPACE_NAME" -- "$remote_command"
+          codespace_ssh_run "$remote_command"
