@@ -317,16 +317,11 @@ jobs:
             payload_file=""
           done
 
-          # A stale local inspect.py can shadow Python's standard-library module
-          # when git is unavailable and the Codespace retains unsynced files.
-          for shadow in /workspace/inspect.py /workspace/scripts/inspect.py /workspace/inspect /workspace/scripts/inspect; do
-            if [[ -e "$shadow" ]]; then
-              relative="${shadow#/workspace/}"
-              backup_path="/workspace/.sync-backup/${GITHUB_SHA}/python-shadow/$relative"
-              codespace_ssh_retry \
-                "mkdir -p \"\$(dirname '$backup_path')\" && mv '$shadow' '$backup_path' && printf '%s\\n' 'PYTHON_SHADOW_BACKED_UP=$relative'"
-            fi
-          done
+          # Check these paths on the Codespace host, not the Actions runner.
+          # A local runner-side [[ -e /workspace/inspect.py ]] cannot see files
+          # in the remote Codespace.
+          codespace_ssh_retry \
+            "for shadow in /workspace/inspect.py /workspace/scripts/inspect.py /workspace/inspect /workspace/scripts/inspect; do if [ -e \"\$shadow\" ]; then relative=\${shadow#/workspace/}; backup_path=\"/workspace/.sync-backup/${GITHUB_SHA}/python-shadow/\$relative\"; mkdir -p \"\$(dirname \"\$backup_path\")\" && mv \"\$shadow\" \"\$backup_path\" && printf 'PYTHON_SHADOW_BACKED_UP=%s\\n' \"\$relative\"; fi; done"
 
           if [[ "$RUN_MODE" == "production" ]]; then
             remote_mode=--run
