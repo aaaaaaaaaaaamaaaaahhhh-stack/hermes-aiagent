@@ -317,16 +317,10 @@ jobs:
             payload_file=""
           done
 
-          # Check these paths on the Codespace host, not the Actions runner.
-          # A local runner-side [[ -e /workspace/inspect.py ]] cannot see files
-          # in the remote Codespace.
-          codespace_ssh_retry \
-            "for shadow in /workspace/inspect.py /workspace/scripts/inspect.py /workspace/inspect /workspace/scripts/inspect; do if [ -e \"\$shadow\" ]; then relative=\${shadow#/workspace/}; backup_path=\"/workspace/.sync-backup/${GITHUB_SHA}/python-shadow/\$relative\"; mkdir -p \"\$(dirname \"\$backup_path\")\" && mv \"\$shadow\" \"\$backup_path\" && printf 'PYTHON_SHADOW_BACKED_UP=%s\\n' \"\$relative\"; fi; done"
-
           if [[ "$RUN_MODE" == "production" ]]; then
             remote_mode=--run
           else
             remote_mode=--check
           fi
-          remote_command="cd /workspace && if [ -x .venv/bin/python ]; then py=.venv/bin/python; else py=python3; fi && PYTHONDONTWRITEBYTECODE=1 \"\$py\" -c 'import inspect,sysconfig; from pathlib import Path; print(\"PYTHON_INSPECT_MODULE=\"+str(inspect.__file__)); assert Path(inspect.__file__).resolve() == (Path(sysconfig.get_path(\"stdlib\"))/\"inspect.py\").resolve() and hasattr(inspect, \"signature\"), \"Python inspect module is shadowed or incomplete\"' && HERMES_DAILY_UPLOAD_SLOT=$HERMES_DAILY_UPLOAD_SLOT PYTHONDONTWRITEBYTECODE=1 \"\$py\" scripts/daily_youtube.py $remote_mode"
+          remote_command="cd /workspace && set -eu && for shadow in /workspace/inspect.py /workspace/inspect /workspace/scripts/inspect.py /workspace/scripts/inspect; do if [ -e \"\$shadow\" ]; then relative=\${shadow#/workspace/}; backup_path=\"/workspace/.sync-backup/${GITHUB_SHA}/python-shadow/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/\$relative\"; mkdir -p \"\$(dirname \"\$backup_path\")\"; mv \"\$shadow\" \"\$backup_path\"; printf 'PYTHON_SHADOW_BACKED_UP=%s\\n' \"\$relative\"; fi; done && if [ -e /workspace/inspect.py ]; then echo 'ERROR: /workspace/inspect.py remains after cleanup' >&2; exit 3; fi && if [ -x .venv/bin/python ]; then py=.venv/bin/python; else py=python3; fi && PYTHONDONTWRITEBYTECODE=1 \"\$py\" -c 'import inspect,sysconfig; from pathlib import Path; print(\"PYTHON_INSPECT_MODULE=\"+str(inspect.__file__)); assert Path(inspect.__file__).resolve() == (Path(sysconfig.get_path(\"stdlib\"))/\"inspect.py\").resolve() and hasattr(inspect, \"signature\"), \"Python inspect module is shadowed or incomplete\"' && HERMES_DAILY_UPLOAD_SLOT=$HERMES_DAILY_UPLOAD_SLOT PYTHONDONTWRITEBYTECODE=1 \"\$py\" scripts/daily_youtube.py $remote_mode"
           codespace_ssh_run "$remote_command"
