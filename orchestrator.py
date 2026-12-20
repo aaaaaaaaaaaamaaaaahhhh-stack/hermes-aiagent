@@ -631,6 +631,92 @@ def _repair_unavailable_footage(project, manifest_path):
     return replacements
 
 
+def _fallback_storyboard_from_existing_footage(project, script_path, manifest_path):
+    """Build a minimal storyboard from local Pexels assets when the agent omits clips."""
+    candidates = []
+    catalog_path = WORKSPACE / "footage_catalog.json"
+    catalog_by_path = {}
+    try:
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        if isinstance(catalog, dict):
+            for item in catalog.values():
+                if not isinstance(item, dict) or not item.get("path"):
+                    continue
+                try:
+                    catalog_by_path[str(Path(str(item["path"])).resolve())] = item
+                except (OSError, ValueError):
+                    continue
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        catalog_by_path = {}
+
+    try:
+        script_text = Path(script_path).read_text(encoding="utf-8")
+    except OSError:
+        script_text = ""
+    relevance_terms = set(re.findall(
+        r"[a-z0-9]{3,}",
+        f"{project.get('selected_topic', '')} {script_text}".lower(),
+    ))
+    seen = set()
+    for directory in (WORKSPACE / "footage", WORKSPACE / "downloaded_clips"):
+        if not directory.is_dir():
+            continue
+        for path in directory.rglob("*"):
+            if (not path.is_file() or not path.name.casefold().startswith("pexels_")
+                    or path.suffix.lower() not in {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}):
+                continue
+            try:
+                resolved = path.resolve(strict=True)
+                resolved.relative_to(WORKSPACE.resolve())
+                if str(resolved) in seen:
+                    continue
+                duration, width, height, orientation = probe_footage(resolved)
+            except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+                continue
+            if (duration < 3 or width < 720 or height < 1280 or height <= width
+                    or orientation not in {"vertical", "portrait"}):
+                continue
+            seen.add(str(resolved))
+            metadata = catalog_by_path.get(str(resolved), {})
+            tags = metadata.get("tags", []) if isinstance(metadata, dict) else []
+            searchable = " ".join([
+                resolved.name,
+                str(metadata.get("description", "")) if isinstance(metadata, dict) else "",
+                " ".join(str(tag) for tag in tags) if isinstance(tags, list) else "",
+            ]).lower()
+            relevance = sum(term in searchable for term in relevance_terms)
+            use_count = int(metadata.get("use_count", 0) or 0) if isinstance(metadata, dict) else 0
+            candidates.append((relevance, use_count, str(resolved), resolved, float(duration), tags))
+
+    if not candidates:
+        raise FileNotFoundError("no usable existing local Pexels footage is available for storyboard fallback")
+    candidates.sort(key=lambda item: (-item[0], item[1], item[2]))
+    selected = candidates[:min(5, len(candidates))]
+    roles = ("hook", "explanation", "example", "payoff", "conclusion")
+    clips = []
+    topic = str(project.get("selected_topic") or "the selected topic").strip()
+    for index, (_, _, _, path, duration, tags) in enumerate(selected):
+        tag_text = ", ".join(str(tag).strip() for tag in tags[:4] if str(tag).strip()) if isinstance(tags, list) else ""
+        scene = tag_text or f"Existing footage supporting {topic}"
+        clips.append({
+            "path": str(path),
+            "duration": min(max(duration, 3.0), 8.0),
+            "scene": scene,
+            "visual_role": roles[min(index, len(roles) - 1)],
+            "shot_type": "medium",
+            "motion": "slow_push",
+            "reframe": "center",
+            "zoom": 1.0,
+            "transition": "cut" if index == 0 else "crossfade",
+            "caption": scene[:48],
+            "caption_style": "normal",
+            "emphasis": index == 0,
+        })
+    project["clips"] = clips
+    atomic_json(manifest_path, project)
+    return [clip["path"] for clip in clips]
+
+
 def _validate_rendered_duration(path, *, max_duration_s=MAX_VIDEO_DURATION_SECONDS):
     duration_s, _, _, _ = probe_footage(path)
     if duration_s <= 0:
@@ -1805,7 +1891,16 @@ list the directory first, then read specific files. Do not edit or rebuild foota
             atomic_json(manifest_path, project)
             clips = project.get("clips")
             if not isinstance(clips, list) or not clips:
-                raise ValueError("storyboard contains no video clips")
+                fallback_paths = _fallback_storyboard_from_existing_footage(
+                    project, script_path, manifest_path,
+                )
+                clips = project["clips"]
+                activity("production", "visual_storyboard_fallback", "WARNING", {
+                    "reason": "storyboard agent returned no clips",
+                    "existing_local_clips": len(fallback_paths),
+                    "paths": fallback_paths,
+                })
+                log(f"VISUAL_STORYBOARD_FALLBACK=existing_local_footage; clips={len(fallback_paths)}")
             raw_clip_paths = [Path(str(clip.get("path", "")))
                               for clip in clips if isinstance(clip, dict) and clip.get("path")]
             if len(raw_clip_paths) != len(clips) or any(not item.is_absolute() for item in raw_clip_paths):
