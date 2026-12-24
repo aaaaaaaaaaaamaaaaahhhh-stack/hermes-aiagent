@@ -6,6 +6,23 @@ on:
     - cron: "0 3 * * *"
     - cron: "0 4 * * *"
   workflow_dispatch:
+    inputs:
+      run_mode:
+        description: "Choose whether to check without publishing or run production"
+        type: choice
+        options:
+          - dry-run
+          - production
+        required: true
+        default: dry-run
+      upload_slot:
+        description: "Choose the upload slot for this manual run"
+        type: choice
+        options:
+          - morning
+          - evening
+        required: true
+        default: morning
 
 concurrency:
   group: daily-youtube-existing-codespace
@@ -22,8 +39,8 @@ jobs:
       GH_TOKEN: ${{ secrets.CODESPACES_TOKEN }}
       CODESPACE_NAME: laughing-pancake-4qpq7966qqg7f7v6x
       DAILY_YOUTUBE_ENABLED: ${{ vars.DAILY_YOUTUBE_ENABLED }}
-      RUN_MODE: ${{ github.event_name == 'schedule' && 'production' || 'dry-run' }}
-      UPLOAD_SLOT: morning
+      RUN_MODE: ${{ github.event_name == 'schedule' && 'production' || github.event.inputs.run_mode || 'dry-run' }}
+      UPLOAD_SLOT: ${{ github.event.inputs.upload_slot || 'morning' }}
     steps:
       - name: Start or connect to the existing Codespace and run Hermes
         shell: bash
