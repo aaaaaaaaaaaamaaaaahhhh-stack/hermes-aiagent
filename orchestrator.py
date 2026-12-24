@@ -52,8 +52,8 @@ MAX_NARRATION_DURATION_SECONDS = 15.0
 MIN_MUSIC_VIDEO_DURATION_SECONDS = 11.5
 MAX_MUSIC_VIDEO_DURATION_SECONDS = 12.0
 RAP_LYRIC_LINE_COUNT = 4
-MIN_RAP_WORDS_PER_LINE = 4
-MAX_RAP_WORDS_PER_LINE = 6
+MIN_RAP_WORDS_PER_LINE = 8
+MAX_RAP_WORDS_PER_LINE = 10
 MIN_RAP_WORDS = RAP_LYRIC_LINE_COUNT * MIN_RAP_WORDS_PER_LINE
 MAX_RAP_WORDS = RAP_LYRIC_LINE_COUNT * MAX_RAP_WORDS_PER_LINE
 
@@ -834,13 +834,13 @@ def _enforce_rap_script(script_path, strategy_path):
                 "lyric_lines": len(lines), "words": word_count,
                 "words_per_line": line_word_counts, "maximum_words": MAX_RAP_WORDS,
             }, error="lyrics did not meet the four-line performance limit after two rewrites")
-            log("STAGE_FAILED=scriptwriting; lyrics must be four lines of 4–6 words each, "
+            log("STAGE_FAILED=scriptwriting; lyrics must be four lines of 8–10 words each, "
                 "starting with the selected hook")
             return False
         rewrite_prompt = f"""
 RAP LYRIC LENGTH CORRECTION — attempt {attempt + 1} of 2
 Rewrite the original rap lyrics at exactly {script_path}. Output exactly four lyric lines, with
-4–6 spoken words on each line and no more than {MAX_RAP_WORDS} words total. Keep the selected hook
+8–10 spoken words on each line and no more than {MAX_RAP_WORDS} words total. Keep the selected hook
 as the exact first line: {selected_hook} Make the lyrics playful, rhythmic, and entertaining rather
 than explanatory. Do not add a title, stage directions, extra lines, facts, or spoken intro/outro.
 Do not modify any other artifact. The current file has {len(lines)} lines and {word_count} words.
@@ -1026,10 +1026,10 @@ def _fallback_agnes_prompt(selected_topic, selected_hook, script):
     return f"""FORMAT: Exactly 12 seconds, vertical 9:16, 720p, polished stylized 3D animation. A single rap performance; no intro, outro, montage, or scene change.
 STYLE: Premium expressive 3D animation, punchy music-video energy, readable faces and gestures, bold charcoal, indigo, magenta, and cyan lighting.
 RECURRING STAGE AND CHARACTERS: Reuse the same recognizable small performance stage in every video: dark charcoal floor, indigo backdrop, one warm overhead spotlight, magenta/cyan side lights, subtle crowd silhouettes, and two standing microphones. Two adult animated rappers face each other across the stage. The lead rapper is on the left and performs; the second rapper stays on the right, listening and reacting silently. Keep the stage layout, lighting, and camera geography consistent throughout.
-12-SECOND PERFORMANCE: Start the beat and lead vocal immediately. The lead delivers these four lyric lines exactly, in order, with clear rhythmic timing and natural lip sync; do not add words, ad-libs, dialogue, or repeat a line:
+12-SECOND PERFORMANCE: Start the beat and lead vocal immediately. The lead delivers these four lyric lines exactly, in order, with clear rhythmic timing and natural lip sync. Use varied cadence: quick, tightly articulated bursts followed by half-time pockets and accented pauses; do not make every bar the same pace. Do not add words, ad-libs, dialogue, or repeat a line:
 {lyrics}
 The second rapper reacts with expressive nods and gestures but does not speak. Finish the last lyric by 11.5 seconds and let the beat land before the 12-second end. Topic inspiration only: {selected_topic}. Do not turn the lyrics into an explanation or lesson.
-AUDIO: Include a cool, original, energetic hip-hop beat and the lead's audible rap in the generated video's native audio. Use no recognizable existing song, sample, melody, artist imitation, or copyrighted lyrics. Balance the vocal clearly above the beat.
+AUDIO: Include a punchy, original hip-hop beat in the generated video's native audio: deep kick, crisp snare/clap, lively syncopated hi-hats and percussion, and a rounded bassline. Give it a strong groove, varied accents, a brief half-time pocket, quick double-time bursts, and small drum fills between bars. Keep the rap clear above the beat. Use no recognizable existing song, sample, melody, artist imitation, or copyrighted lyrics.
 CAMERA AND LIGHT: Keep both rappers facing each other in the same stage geography; use lively but smooth medium two-shots and close framing without cuts away from the stage. Maintain vertical safe-area composition with clear stage lighting.
 EXCLUSIONS: No captions, text, logos, watermarks, external narration, stock footage, Pexels, or added music track. The supplied four lines are the only words spoken or sung."""
 
@@ -1062,11 +1062,12 @@ crowd silhouettes, and two standing microphones. Two adult rappers face each oth
 the left-side lead performs the supplied four lines while the right-side rapper silently reacts.
 Keep stage layout, lighting, character positions, and camera geography consistent.
 
-The lead starts rapping immediately over a cool original hip-hop beat. Fit the exact four lyric lines
-into the 12 seconds, with clear rhythmic delivery and matching lip sync. Complete the lyrics by
+The lead starts rapping immediately over a punchy original hip-hop beat. Fit the exact four lyric lines
+(8–10 spoken words per line, 32–40 total) into the 12 seconds, with clear rhythmic delivery and matching lip sync. Vary the flow between quick double-time bursts, half-time pockets, and accented pauses; do not rap every bar at one flat pace. Complete the lyrics by
 11.5 seconds and leave only a brief beat finish. Do not add a spoken intro, outro, ad-libs, repeated
 lyrics, or extra dialogue. The second rapper never speaks. Create an original beat only; no known
-song, sample, melody, artist imitation, or copyrighted lyrics. No post-clip voice-over, Pexels,
+song, sample, melody, artist imitation, or copyrighted lyrics. Use a strong kick and snare/clap,
+syncopated hi-hats, rounded bass, dynamic accents, and short fills. No post-clip voice-over, Pexels,
 stock footage, or separate sound track.
 
 Use polished stylized 3D characters, lively stage performance, expressive reactions, and smooth
@@ -1674,9 +1675,9 @@ GLOBAL EDITORIAL RULES:
 - Audience: English-speaking young people ages 12–30. Use recognizable everyday situations and plain, engaging English.
 - Make every Short an entertainment-first original rap/music video inspired by the selected topic, not an information-focused explanation or lesson.
 - Every video uses Agnes AI only: no Pexels, stock footage, external clips, TTS narration, post-clip narration, or separate music mix. The generated clip and its native rap/beat audio are the complete video.
-- Keep the final video at exactly 12 seconds or shorter. Write exactly four lyric lines with 4–6 spoken words per line (16–24 words total); no spoken intro, outro, ad-libs, repeated lines, or extra dialogue.
+- Keep the final video at exactly 12 seconds or shorter. Write exactly four lyric lines with 8–10 spoken words per line (32–40 words total); use varied fast bursts and half-time pockets; no spoken intro, outro, ad-libs, repeated lines, or extra dialogue.
 - Use one recurring stage: dark charcoal floor, indigo backdrop, warm overhead spotlight, magenta/cyan side lights, subtle crowd silhouettes, and two standing microphones. Two adult rappers face each other; the left-side lead performs, and the right-side rapper reacts silently.
-- Start the lead rap and original beat immediately. Lyrics should be playful, memorable, rhythmic, and entertaining; the selected topic is inspiration, not a prompt to teach or explain.
+- Start the lead rap and original beat immediately. Use a punchy kick/snare groove, syncopated percussion, rounded bass, dynamic accents, and changing cadence; lyrics should be playful, memorable, rhythmic, and entertaining, not explanatory.
 - The Agnes prompt must be saved for every video and require an original instrumental beat, exact lyric delivery, clear lip sync, and no text/captions. Do not imitate artists or use existing songs, samples, melodies, or lyrics.
 - Do not run AI QC, content audits, hook audits, post-render reviews, approval scores, or audio validation.
 - Keep the same canonical manifest as the source of truth. Do not create a second project.json.
@@ -1712,7 +1713,7 @@ the topic.
 Save JSON at exactly: {strategy_path}
 Include: core_viewer_problem, one_sentence_promise, viewer_relevance, growth_hypothesis,
 format_choice, story_beats, payoff, and exactly five short hook_candidates. Each candidate must
-be an original rap opening line of 4–6 spoken words. Select the most memorable playful opener and
+be an original rap opening line of 8–10 spoken words. Select the most memorable playful opener and
 record its exact text as selected_hook, plus selected_hook_format and selection_reason.
 Avoid factual claims, fake urgency, insulting real people, or copying recognizable songs/artists.
 The selected_hook must be the exact first line of the four-line rap. Do not write full lyrics or
@@ -1739,9 +1740,10 @@ End your response with STRATEGY_FILE={strategy_path}.
 STAGE 3 — FOUR-LINE RAP LYRIC WRITING
 Read {research_path} and {strategy_path}. Write the complete original rap lyrics to exactly:
 {script_path}
-Output exactly four lyric lines, with 4–6 spoken words on each line and 16–24 words total. The
+Output exactly four lyric lines, with 8–10 spoken words on each line and 32–40 words total. The
 first line must be the exact selected_hook from {strategy_path}: {selected_hook}
-Make it catchy, playful, rhythmic, and easy to perform in a 12-second rap. The selected topic is
+Make it catchy, playful, rhythmic, and performable in 12 seconds. Vary the cadence with quick bursts,
+half-time pockets, and accented pauses over an energetic groove. The selected topic is
 creative inspiration only; do not explain it, give advice, list facts, or sound like narration.
 Write original lyrics only, without stage directions, titles, ad-libs, intro/outro, or a repeated
 chorus. Do not imitate a known artist or reuse existing lyrics. Do not edit {manifest_path} or any

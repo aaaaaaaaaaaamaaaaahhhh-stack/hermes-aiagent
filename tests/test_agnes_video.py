@@ -231,12 +231,13 @@ class RapLyricsGuardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             script = Path(temp) / "script.txt"
             strategy = Path(temp) / "strategy.json"
-            strategy.write_text(json.dumps({"selected_hook": "Spotlight steals your scene"}))
+            hook = "Spotlight hits, now we own this whole scene"
+            strategy.write_text(json.dumps({"selected_hook": hook}))
             script.write_text(
-                "Spotlight steals your scene\n"
-                "Now the room knows your name\n"
-                "Wait, that spotlight's just a flame\n"
-                "Pass that mic, spark the game\n",
+                f"{hook}\n"
+                "Two step, bass knocks, we glide across the stage\n"
+                "Quick flow, then half time, let the backbeat breathe\n"
+                "Crowd jumps when the bright lights catch our names\n",
                 encoding="utf-8",
             )
             self.assertTrue(orchestrator._enforce_rap_script(script, strategy))
@@ -247,12 +248,13 @@ class RapLyricsGuardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             script = Path(temp) / "script.txt"
             strategy = Path(temp) / "strategy.json"
-            strategy.write_text(json.dumps({"selected_hook": "Spotlight steals your scene"}))
+            hook = "Spotlight hits, now we own this whole scene"
+            strategy.write_text(json.dumps({"selected_hook": hook}))
             script.write_text(
-                "Spotlight steals your scene\n"
-                "Now the room knows your name tonight\n"
-                "Wait, that spotlight's just a flame\n"
-                "Pass that mic, spark the game\n",
+                f"{hook}\n"
+                "Two step, bass knocks, we glide across the whole bright stage tonight\n"
+                "Quick flow, then half time, let the backbeat breathe\n"
+                "Crowd jumps when the bright lights catch our names\n",
                 encoding="utf-8",
             )
             with patch.object(orchestrator, "_run_cycle_stage", return_value=None) as correction:
