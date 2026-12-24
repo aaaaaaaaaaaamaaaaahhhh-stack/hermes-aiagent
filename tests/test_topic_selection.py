@@ -69,19 +69,35 @@ class RandomTopicSelectionTests(unittest.TestCase):
         self.assertEqual(result["selection_pool"], [fresh])
         self.assertEqual([row["topic"] for row in result["candidate_topics"]], [fresh])
 
-    def test_fails_closed_when_every_evidenced_topic_was_used(self):
+    def test_uses_editorial_fallback_when_every_creator_topic_was_used(self):
         topic = "Why texting delays make people overthink"
         with tempfile.TemporaryDirectory() as temp:
             history = Path(temp) / "topics_used.json"
             history.write_text(json.dumps([topic]), encoding="utf-8")
-            with patch.object(topic_selector.random, "choice") as choose:
+            with patch.object(topic_selector.random, "choice", side_effect=lambda pool: pool[0]) as choose:
                 result = self.select_candidates(
                     [self.candidate(topic)], history_path=history,
                 )
 
-        self.assertEqual(result["selected_topic"], "")
-        self.assertEqual(result["selection_pool_size"], 0)
-        choose.assert_not_called()
+        self.assertTrue(result["selected_topic"])
+        self.assertNotEqual(result["selected_topic"], topic)
+        self.assertEqual(result["selection_strategy"], "random_from_editorial_fallback")
+        self.assertFalse(result["creator_evidence_available"])
+        self.assertGreater(result["selection_pool_size"], 0)
+        choose.assert_called_once()
+
+    def test_uses_editorial_fallback_when_creator_research_is_unavailable(self):
+        with tempfile.TemporaryDirectory() as temp:
+            history = Path(temp) / "topics_used.json"
+            history.write_text("[]", encoding="utf-8")
+            with patch.object(topic_selector.random, "choice", side_effect=lambda pool: pool[0]):
+                result = topic_selector.select_topic(
+                    {"status": "unavailable"}, topics_history_path=history,
+                )
+
+        self.assertTrue(result["selected_topic"])
+        self.assertEqual(result["selection_strategy"], "random_from_editorial_fallback")
+        self.assertIn("everyday_life", result["candidate_topics"][0]["category"])
 
     def test_outdated_cached_angles_use_the_current_entertainment_first_template(self):
         intelligence = {

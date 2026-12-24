@@ -24,6 +24,28 @@ _VISUAL = {"texting", "conversation", "eye", "contact", "body", "language", "dat
 _NICHE = {"psychology", "behavior", "behaviour", "relationship", "social", "attraction", "communication", "perception", "emotion", "friendship", "conversation", "dating", "people", "attention", "decision", "trust", "conflict"}
 _HEAVY_TERMS = {"neuropsychological", "metacognitive", "epistemic", "psychopathology", "neurotransmitter", "theoretical", "operationalization", "methodology"}
 _ENTERTAINING = {"surprising", "awkward", "mistake", "challenge", "experiment", "versus", "difference", "test", "reaction", "unexpected", "myth", "signal"}
+_EDITORIAL_FALLBACK_TOPICS = [
+    ("Group chat silence: peaceful break or instant overthink?", "communication"),
+    ("Alarm snooze battle: five more minutes or morning meltdown?", "daily life"),
+    ("Plans get canceled: disappointment first, freedom second?", "relationships"),
+    ("Voice note versus text: quick reply or surprise podcast?", "communication"),
+    ("Trying to leave a party: quick goodbye or side quest?", "social dynamics"),
+    ("Choosing a show: one episode or midnight debate?", "daily life"),
+    ("Phone at one percent: calm confidence or panic speedrun?", "daily life"),
+    ("Waiting for food delivery: patience mode or doorway patrol?", "daily life"),
+    ("Small talk at checkout: friendly moment or social boss level?", "social skills"),
+    ("When someone says we need to talk: calm chat or panic remix?", "relationships"),
+    ("Who picks the playlist: DJ energy or group democracy?", "friendship"),
+    ("Walking into the wrong room: smooth exit or new identity?", "awkward moments"),
+    ("Reading a message twice: clarity check or overthink loop?", "communication"),
+    ("Weekend plans: free time or decision paralysis?", "daily life"),
+    ("Meeting the friend group: normal hello or audition energy?", "friendship"),
+    ("Sharing fries: kind gesture or boundary negotiation?", "friendship"),
+    ("Group photo: natural smile or forty takes?", "social dynamics"),
+    ("Awkward silence: fill the gap or let it breathe?", "communication"),
+    ("The friend who says on my way while still at home", "friendship"),
+    ("A phone call arrives: pick up, decline, or mystery?", "daily life"),
+]
 
 
 def score_topic(topic, theme="", source="unknown"):
@@ -149,7 +171,7 @@ def _candidate_rows(intelligence: dict | None) -> list[dict]:
 
 def select_topic(creator_intelligence=None, learning_state=None, previously_used_topics=None,
                  topics_history_path: str | Path = TOPICS_HISTORY, recent_topics=None):
-    """Choose randomly from unused, entertaining topics backed by approved creator data."""
+    """Choose a creator-backed topic, then fall back to relatable editorial ideas."""
     candidates = _candidate_rows(creator_intelligence)
     previous = _history(topics_history_path)
     for source in (previously_used_topics, recent_topics):
@@ -179,53 +201,82 @@ def select_topic(creator_intelligence=None, learning_state=None, previously_used
             "confidence": cluster.get("confidence", "low"),
         })
     status = creator_intelligence.get("status", "unavailable") if isinstance(creator_intelligence, dict) else "unavailable"
-    if not candidates:
-        return {
-            "selected_topic": "",
-            "topic_selection_rationale": "No usable approved creator topic candidates were available; no fallback was selected.",
-            "candidate_topics": [],
-            "avoidance_note": "No candidate is selected without usable approved creator evidence.",
-            "creator_research_status": status,
-            "creator_evidence_available": False,
-            "topic_history_count": sum(bool(item) for item in previous),
-            "performance_semantics": "creator-relative public view evidence; not search volume or predicted future views",
-            "selection_strategy": "random_from_unique_creator_backed_topics",
-            "selection_pool_size": 0,
-        }
-    if not available:
-        return {
-            "selected_topic": "",
-            "topic_selection_rationale": "No unused creator-backed topic candidate remained after exact and similarity checks.",
-            "candidate_topics": [],
-            "avoidance_note": "Repeated or near-duplicate topics are excluded; no unique candidate was available.",
-            "creator_research_status": status,
-            "creator_evidence_available": True,
-            "topic_history_count": sum(bool(item) for item in previous),
-            "performance_semantics": "creator-relative public view evidence; not search volume or predicted future views",
-            "selection_strategy": "random_from_unique_creator_backed_topics",
-            "selection_pool_size": 0,
-        }
+    editorial_fallback_used = not available
+    if editorial_fallback_used:
+        editorial_candidates = []
+        for topic, theme in _EDITORIAL_FALLBACK_TOPICS:
+            history_similarity = max(
+                (_similarity(topic, prior) for prior in previous_norm), default=0.0,
+            )
+            if (topic.casefold() in previous_norm
+                    or history_similarity >= TOPIC_HISTORY_SIMILARITY_THRESHOLD):
+                continue
+            editorial_candidates.append({
+                "topic": topic,
+                "theme": theme,
+                "category": "everyday_life",
+                "source": "editorial_fallback",
+                "topic_history_similarity": round(history_similarity, 3),
+                "distinct_approved_channels": 0,
+                "emerging_topic_signal": False,
+                "confidence": "editorial",
+            })
+        available = editorial_candidates or [
+            {
+                "topic": topic,
+                "theme": theme,
+                "category": "everyday_life",
+                "source": "editorial_fallback",
+                "topic_history_similarity": round(max(
+                    (_similarity(topic, prior) for prior in previous_norm), default=0.0,
+                ), 3),
+                "distinct_approved_channels": 0,
+                "emerging_topic_signal": False,
+                "confidence": "editorial_repeat_allowed",
+            }
+            for topic, theme in _EDITORIAL_FALLBACK_TOPICS
+        ]
     emerging = [candidate for candidate in available if candidate["emerging_topic_signal"]]
     selection_pool = emerging or available
     selected = random.choice(selection_pool)
-    rationale = (
-        f"Randomly selected '{selected['topic']}' from {len(selection_pool)} unused, "
-        "entertaining-first topics grounded in approved creators' Shorts metadata. "
-        "No topic scores or ranking are used; creator patterns are an interest signal, not a forecast."
-    )
+    if editorial_fallback_used:
+        rationale = (
+            f"Randomly selected '{selected['topic']}' from {len(selection_pool)} relatable "
+            "editorial topics because no unused creator-backed topic was available."
+        )
+        if selected["confidence"] == "editorial_repeat_allowed":
+            rationale += " The fallback pool was exhausted, so a prior topic may repeat rather than stopping the cycle."
+    else:
+        rationale = (
+            f"Randomly selected '{selected['topic']}' from {len(selection_pool)} unused, "
+            "entertaining-first topics grounded in approved creators' Shorts metadata. "
+            "No topic scores or ranking are used; creator patterns are an interest signal, not a forecast."
+        )
     return {
         "selected_topic": selected["topic"],
         "topic_selection_rationale": rationale,
         "candidate_topics": available,
-        "avoidance_note": "Topics use playful, entertainment-first angles from approved creator-backed categories; exact and near-duplicate used topics are excluded.",
+        "avoidance_note": (
+            "Relatable editorial topics are used when creator-backed topics are unavailable; "
+            "a prior editorial topic may repeat only after the fallback pool is exhausted."
+            if editorial_fallback_used else
+            "Topics use playful, entertainment-first angles from approved creator-backed categories; exact and near-duplicate used topics are excluded."
+        ),
         "creator_research_status": status,
-        "creator_evidence_available": True,
+        "creator_evidence_available": not editorial_fallback_used,
         "topic_history_count": sum(bool(item) for item in previous),
         "performance_semantics": "creator-relative public view evidence; not search volume or predicted future views",
-        "selection_strategy": "random_from_unique_creator_backed_topics",
+        "selection_strategy": (
+            "random_from_editorial_fallback" if editorial_fallback_used
+            else "random_from_unique_creator_backed_topics"
+        ),
         "selection_pool_size": len(selection_pool),
         "selection_pool": [item["topic"] for item in selection_pool],
-        "audience_interest_basis": "approved creator topic patterns; emerging cross-creator patterns are preferred when available",
+        "audience_interest_basis": (
+            "relatable everyday editorial ideas; current topics require factual research"
+            if editorial_fallback_used else
+            "approved creator topic patterns; emerging cross-creator patterns are preferred when available"
+        ),
     }
 
 def save_production_report(cycle_data):
