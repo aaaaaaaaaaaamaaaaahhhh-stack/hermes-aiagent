@@ -36,7 +36,7 @@ At the start of each production cycle, local storage cleanup permanently removes
 Configure these GitHub Actions settings before enabling production:
 
 - Secret `CODESPACES_TOKEN`: a fine-grained token limited to this repository, with Codespaces lifecycle admin write, Codespaces read, and repository contents read; or a classic token with the required `codespace` scope and repository read access.
-- Variable `HERMES_CODESPACE_NAME`: the name of the existing Codespace created from this repository.
+- The workflow targets the current Codespace, `laughing-pancake-4qpq7966qqg7f7v6x`. Update `CODESPACE_NAME` in `.github/workflows/daily-youtube.yml` if the Codespace is replaced.
 - Variable `DAILY_YOUTUBE_ENABLED`: set to `true` only after readiness and SSH connectivity have been confirmed. Scheduled production runs fail closed while this is unset or false.
 
 The workflow syncs only its reviewed Python files and scheduler configuration into `/workspace`; when Git is available, it refuses to overwrite locally changed files. If Git is absent, it backs up each target file under `/workspace/.sync-backup/<workflow-commit>/` before replacing it. It never transfers `.env`, `.private`, generated media, or runtime state from the Actions runner. Codespaces secrets are not available to GitHub Actions, so the Codespace itself must already retain its NVIDIA key (and optional Groq fallback key), Agnes key, and YouTube OAuth token. The Codespace must accept `gh codespace ssh`. This custom devcontainer declares GitHub's `sshd` feature; applying a newly added devcontainer feature to an already-running Codespace may require a Codespaces container rebuild. No rebuild is performed by this workflow.

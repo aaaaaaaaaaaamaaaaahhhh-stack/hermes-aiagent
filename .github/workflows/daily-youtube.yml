@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 240
     env:
       GH_TOKEN: ${{ secrets.CODESPACES_TOKEN }}
-      CODESPACE_NAME: ${{ vars.HERMES_CODESPACE_NAME }}
+      CODESPACE_NAME: laughing-pancake-4qpq7966qqg7f7v6x
       DAILY_YOUTUBE_ENABLED: ${{ vars.DAILY_YOUTUBE_ENABLED }}
       RUN_MODE: ${{ github.event_name == 'schedule' && 'production' || inputs.mode }}
       UPLOAD_SLOT: ${{ inputs.slot }}
@@ -55,7 +55,7 @@ jobs:
             exit 2
           fi
           if [[ -z "${CODESPACE_NAME:-}" ]]; then
-            echo "Missing Actions variable HERMES_CODESPACE_NAME." >&2
+            echo "Missing CODESPACE_NAME configuration in the workflow." >&2
             exit 2
           fi
           if [[ "${RUN_MODE:-}" != "production" && "${RUN_MODE:-}" != "dry-run" ]]; then
