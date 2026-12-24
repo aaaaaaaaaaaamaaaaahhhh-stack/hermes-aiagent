@@ -2,12 +2,9 @@ name: Daily YouTube automation
 
 on:
   schedule:
-    # Start production at 04:00/14:00 UK time for the 09:00/18:00 publishing slots.
-    # GitHub cron is UTC, so include both GMT and BST times and gate below.
+    # Run once daily at 04:00 UK local time (03:00 UTC in BST, 04:00 UTC in GMT).
     - cron: "0 3 * * *"
     - cron: "0 4 * * *"
-    - cron: "0 13 * * *"
-    - cron: "0 14 * * *"
   workflow_dispatch:
     inputs:
       mode:
