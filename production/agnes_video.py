@@ -18,7 +18,7 @@ POLL_ATTEMPTS = 1000
 POLL_INTERVAL_SECONDS = 50
 MAX_VIDEO_BYTES = 250 * 1024 * 1024
 MAX_REDIRECTS = 5
-SUBMISSION_RETRIES = 300
+SUBMISSION_RETRIES = 1000
 QUEUE_RETRY_INTERVAL_SECONDS = 1
 RETRYABLE_SUBMISSION_STATUSES = {429, 502, 503, 504}
 
@@ -72,7 +72,7 @@ def _download_response(url: str):
         except requests.RequestException as exc:
             response.close()
             raise AgnesGenerationError(
-                f"Agnes video download returned HTTP {response.status_code}"
+                f"Agnes download returned HTTP {response.status_code}"
             ) from exc
         return response
     raise AgnesGenerationError("Agnes download exceeded the redirect limit")
@@ -159,7 +159,7 @@ def _download_video(url: str, output_path: Path) -> None:
         )
         size = 0
         last_progress_log = 0
-        with os.fdopen(fd, "wb") as stream:
+        with os.fdopen(fd, "stream") as stream:
             for chunk in response.iter_content(chunk_size=1024 * 1024):
                 if not chunk:
                     continue
