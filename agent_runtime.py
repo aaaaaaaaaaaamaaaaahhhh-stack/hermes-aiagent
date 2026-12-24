@@ -23,7 +23,6 @@ EMPTY_RESPONSE_ATTEMPTS = 3
 RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
 DEFAULT_PROVIDER_READ_TIMEOUT_SECONDS = 90
 DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b"
-PREVIOUS_GROQ_MODEL = "openai/gpt-oss-120b"
 LAST_AGENT_ERROR: str | None = None
 
 
@@ -265,9 +264,9 @@ TOOLS = [
     {"type": "function", "function": {"name": "web_open", "description": "Open a public HTTP(S) page and extract readable text.",
      "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}}},
     {"type": "function", "function": {"name": "agnes_video_generator",
-     "description": "Generate a vertical animated video with Agnes AI from the supplied detailed prompt. Include brief in-scene character dialogue and natural scene sound when requested; do not add external narration, background music, or captions.",
+     "description": "Generate the complete 12-second vertical Agnes AI rap music video from the supplied detailed prompt. Include the exact original lyrics performed by the lead character and an original instrumental beat in the native audio; do not add narration, captions, or on-screen text.",
      "parameters": {"type": "object", "properties": {
-         "prompt": {"type": "string", "description": "The complete Agnes animation prompt, including any requested brief character dialogue and scene sound."},
+         "prompt": {"type": "string", "description": "The complete Agnes rap music-video prompt, including the exact short lyrics, recurring stage scene, character actions, and original beat instructions."},
          "output_path": {"type": "string", "description": "Destination MP4 path inside growth_workspace/cycles."}},
          "required": ["prompt", "output_path"]}}},
 ]
@@ -317,13 +316,6 @@ def run_agent(prompt: str, required_tool: str | None = None) -> str | None:
         print(f"AI_AGENT_ERROR={LAST_AGENT_ERROR}", file=sys.stderr)
         return None
     configured_groq_model = os.environ.get("GROQ_MODEL", "").strip()
-    if configured_groq_model == PREVIOUS_GROQ_MODEL:
-        print(
-            f"AI_AGENT_MODEL_MIGRATION=Groq; old={PREVIOUS_GROQ_MODEL}; "
-            f"new={DEFAULT_GROQ_MODEL}",
-            file=sys.stderr,
-        )
-        configured_groq_model = DEFAULT_GROQ_MODEL
     providers = [
         {
             "name": "NVIDIA",
@@ -356,8 +348,8 @@ def run_agent(prompt: str, required_tool: str | None = None) -> str | None:
         "Prefer web_search and web_open for research, cite exact public URLs in saved source notes, "
         "and use list_directory before reading uncertain paths. For Python commands pass argv arrays "
         "such as [python3, production/footage_search.py, ...]; no shell syntax is available. "
-        "Use existing local vertical Pexels videos only. Prefer a relevant existing drone shot. "
-        "Never download footage; if no close match exists, choose the best existing Pexels portrait clip. "
+        "All videos are original Agnes AI rap music videos; never use Pexels, stock footage, external "
+        "video, post-clip narration, or a separately mixed music track. Keep the final video to 12 seconds. "
         "Follow the user's stage instructions exactly. Never claim an artifact was written unless "
         "write_file succeeded. Return a concise completion note and the requested marker."
     )

@@ -44,11 +44,18 @@ LOG_DIR.mkdir(parents=True, exist_ok=True)
 MEMORY_DIR.mkdir(parents=True, exist_ok=True)
 ACTIVE_ACTIVITY = None
 LAST_HERMES_FAILURE_KIND = None
-MAX_VIDEO_DURATION_SECONDS = 30.0
+MAX_VIDEO_DURATION_SECONDS = 12.0
 MIN_NARRATION_WORDS = 30
 MAX_NARRATION_WORDS = 40
 MIN_NARRATION_DURATION_SECONDS = 12.0
 MAX_NARRATION_DURATION_SECONDS = 15.0
+MIN_MUSIC_VIDEO_DURATION_SECONDS = 11.5
+MAX_MUSIC_VIDEO_DURATION_SECONDS = 12.0
+RAP_LYRIC_LINE_COUNT = 4
+MIN_RAP_WORDS_PER_LINE = 4
+MAX_RAP_WORDS_PER_LINE = 6
+MIN_RAP_WORDS = RAP_LYRIC_LINE_COUNT * MIN_RAP_WORDS_PER_LINE
+MAX_RAP_WORDS = RAP_LYRIC_LINE_COUNT * MAX_RAP_WORDS_PER_LINE
 
 
 def activity(stage, action, status, details=None, *, source="orchestrator", duration_s=None, error=None):
@@ -563,6 +570,47 @@ def persist_creator_topic_learning(topic_result, intelligence):
         return False
 
 
+def _recover_topic_research_output(response, path):
+    """Persist a valid JSON handoff when the agent returns it instead of writing it."""
+    path = Path(path)
+    marker = re.compile(rf"(?m)^\s*RESEARCH_FILE={re.escape(str(path))}\s*$")
+    marker_match = marker.search(response)
+    if marker_match is None:
+        return False
+
+    required_fields = {
+        "selected_topic", "plain_language_explanation", "established_findings",
+        "important_caveats", "common_misconceptions", "everyday_examples",
+        "useful_takeaway", "sources",
+    }
+    decoder = json.JSONDecoder()
+    content = response[:marker_match.start()]
+    for index, character in enumerate(content):
+        if character != "{":
+            continue
+        try:
+            payload, _ = decoder.raw_decode(content[index:])
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(payload, dict) or not required_fields.issubset(payload):
+            continue
+        if any(not isinstance(payload.get(key), str) or not payload[key].strip()
+               for key in required_fields - {"sources"}):
+            continue
+        sources = payload.get("sources")
+        if not isinstance(sources, list) or not sources:
+            continue
+        source_fields = {"title", "publisher", "url", "claim"}
+        if any(not isinstance(source, dict)
+               or any(not isinstance(source.get(key), str) or not source[key].strip()
+                      for key in source_fields)
+               for source in sources):
+            continue
+        atomic_json(path, payload)
+        return True
+    return False
+
+
 def _run_cycle_stage(stage, prompt, expected_paths=()):
     """Run one explicit creative stage and require its declared artifact handoff."""
     started = time.monotonic()
@@ -572,6 +620,11 @@ def _run_cycle_stage(stage, prompt, expected_paths=()):
         activity("production", f"{stage}_stage", "FAILED", error=f"{stage} model stage failed")
         return None
     missing = [str(path) for path in expected_paths if not Path(path).is_file()]
+    recovered = False
+    if missing and stage == "topic_research" and len(expected_paths) == 1:
+        recovered = _recover_topic_research_output(response, expected_paths[0])
+        if recovered:
+            missing = []
     if missing:
         activity("production", f"{stage}_stage", "FAILED", {"missing_outputs": missing},
                  duration_s=time.monotonic() - started,
@@ -580,6 +633,7 @@ def _run_cycle_stage(stage, prompt, expected_paths=()):
         return None
     activity("production", f"{stage}_stage", "SUCCESS", {
         "outputs": [str(p) for p in expected_paths], "response_chars": len(response),
+        "recovered_json_handoff": recovered,
     }, duration_s=time.monotonic() - started)
     return response
 
@@ -717,18 +771,18 @@ def _fallback_storyboard_from_existing_footage(project, script_path, manifest_pa
     return [clip["path"] for clip in clips]
 
 
-def _validate_rendered_duration(path, *, max_duration_s=MAX_VIDEO_DURATION_SECONDS):
+def _validate_rendered_duration(path, *, max_duration_s=MAX_MUSIC_VIDEO_DURATION_SECONDS):
     duration_s, _, _, _ = probe_footage(path)
     if duration_s <= 0:
         raise ValueError("could not determine rendered video duration")
-    if duration_s < MIN_NARRATION_DURATION_SECONDS:
+    if duration_s < MIN_MUSIC_VIDEO_DURATION_SECONDS:
         raise ValueError(
             f"rendered video is {duration_s:.3f}s; it must be at least "
-            f"{MIN_NARRATION_DURATION_SECONDS:.1f}s"
+            f"{MIN_MUSIC_VIDEO_DURATION_SECONDS:.1f}s"
         )
-    if duration_s >= max_duration_s:
+    if duration_s > max_duration_s:
         raise ValueError(
-            f"rendered video is {duration_s:.3f}s; it must be under {max_duration_s:.1f}s"
+            f"rendered video is {duration_s:.3f}s; maximum is {max_duration_s:.1f}s"
         )
     return duration_s
 
@@ -737,8 +791,18 @@ def _spoken_word_count(text):
     return len(re.findall(r"[\w]+(?:['’][\w]+)*", str(text or ""), flags=re.UNICODE))
 
 
-def _enforce_script_word_limit(script_path, research_path, strategy_path):
-    """Ask the creative model to condense oversized scripts, then enforce the cap."""
+def _load_content_strategy(strategy_path):
+    strategy = json.loads(Path(strategy_path).read_text(encoding="utf-8"))
+    if not isinstance(strategy, dict):
+        raise ValueError("content strategy must be a JSON object")
+    selected_hook = str(strategy.get("selected_hook") or "").strip()
+    if not selected_hook:
+        raise ValueError("content strategy is missing selected_hook")
+    return strategy, selected_hook
+
+
+def _enforce_rap_script(script_path, strategy_path):
+    """Require four short lyric bars that fit the 12-second Agnes performance."""
     script_path = Path(script_path)
     try:
         strategy = json.loads(Path(strategy_path).read_text(encoding="utf-8"))
@@ -749,36 +813,43 @@ def _enforce_script_word_limit(script_path, research_path, strategy_path):
         try:
             script = script_path.read_text(encoding="utf-8").strip()
         except OSError as exc:
-            activity("production", "script_length_guard", "FAILED", error=exc)
+            activity("production", "rap_lyrics_guard", "FAILED", error=exc)
             return False
+        lines = [line.strip() for line in script.splitlines() if line.strip()]
         word_count = _spoken_word_count(script)
-        if MIN_NARRATION_WORDS <= word_count <= MAX_NARRATION_WORDS:
-            activity("production", "script_length_guard", "SUCCESS", {
-                "spoken_words": word_count, "minimum_spoken_words": MIN_NARRATION_WORDS,
-                "maximum_spoken_words": MAX_NARRATION_WORDS,
+        line_word_counts = [_spoken_word_count(line) for line in lines]
+        if (len(lines) == RAP_LYRIC_LINE_COUNT
+                and lines[0] == selected_hook
+                and all(MIN_RAP_WORDS_PER_LINE <= count <= MAX_RAP_WORDS_PER_LINE
+                        for count in line_word_counts)
+                and MIN_RAP_WORDS <= word_count <= MAX_RAP_WORDS):
+            activity("production", "rap_lyrics_guard", "SUCCESS", {
+                "lyric_lines": len(lines), "words": word_count,
+                "words_per_line": line_word_counts,
+                "maximum_words": MAX_RAP_WORDS,
             })
             return True
         if attempt == 2:
-            activity("production", "script_length_guard", "FAILED", {
-                "spoken_words": word_count, "minimum_spoken_words": MIN_NARRATION_WORDS,
-                "maximum_spoken_words": MAX_NARRATION_WORDS,
-            }, error="script remained outside the spoken-word limit after two rewrite attempts")
-            log(f"STAGE_FAILED=scriptwriting; spoken word count {word_count} is outside {MIN_NARRATION_WORDS}-{MAX_NARRATION_WORDS}")
+            activity("production", "rap_lyrics_guard", "FAILED", {
+                "lyric_lines": len(lines), "words": word_count,
+                "words_per_line": line_word_counts, "maximum_words": MAX_RAP_WORDS,
+            }, error="lyrics did not meet the four-line performance limit after two rewrites")
+            log("STAGE_FAILED=scriptwriting; lyrics must be four lines of 4–6 words each, "
+                "starting with the selected hook")
             return False
         rewrite_prompt = f"""
-SCRIPT LENGTH CORRECTION — attempt {attempt + 1} of 2
-Read the factual research at {research_path} and strategy at {strategy_path}. Rewrite the
-spoken script at exactly {script_path} to contain {MIN_NARRATION_WORDS}–{MAX_NARRATION_WORDS} spoken
-words. Keep the selected hook as the exact opening line, preserve the one central factual point
-and its essential caveat, and deliver a clear payoff. Output only the narration in the file; do not modify any
-other artifact. The selected hook must be the exact opening line: {selected_hook}
-The current script has {word_count} spoken words.
+RAP LYRIC LENGTH CORRECTION — attempt {attempt + 1} of 2
+Rewrite the original rap lyrics at exactly {script_path}. Output exactly four lyric lines, with
+4–6 spoken words on each line and no more than {MAX_RAP_WORDS} words total. Keep the selected hook
+as the exact first line: {selected_hook} Make the lyrics playful, rhythmic, and entertaining rather
+than explanatory. Do not add a title, stage directions, extra lines, facts, or spoken intro/outro.
+Do not modify any other artifact. The current file has {len(lines)} lines and {word_count} words.
 """
-        if _run_cycle_stage(f"script_length_correction_{attempt + 1}", rewrite_prompt,
+        if _run_cycle_stage(f"rap_lyrics_correction_{attempt + 1}", rewrite_prompt,
                             [script_path]) is None:
-            activity("production", "script_length_guard", "FAILED", {
-                "spoken_words": word_count, "maximum_spoken_words": MAX_NARRATION_WORDS,
-            }, error="script length correction stage failed")
+            activity("production", "rap_lyrics_guard", "FAILED", {
+                "lyric_lines": len(lines), "words": word_count,
+            }, error="rap lyric correction stage failed")
             return False
     return False
 
@@ -950,21 +1021,21 @@ Output only spoken narration in the script file; do not modify any other cycle f
 
 
 def _fallback_agnes_prompt(selected_topic, selected_hook, script):
-    """Create a complete compact visual prompt when Hermes output is unusable."""
-    visual_script = " ".join(str(script).split())
-    if len(visual_script) > 1100:
-        visual_script = visual_script[:1097].rsplit(" ", 1)[0] + "..."
-    return f"""FORMAT: One uninterrupted 12-second vertical 9:16, 720p animated shot. No cuts, montage, transitions, or time jumps.
-STYLE AND PALETTE: unmistakable premium stylized 3D animation, expressive characters, cinematic dark navy/charcoal setting, warm practical light, soft rim light, clear faces and readable gestures. Never live action or photorealistic.
-CHARACTERS AND SETTING: Two friends in a detailed but uncluttered everyday setting, with consistent wardrobe, appearance, props, and natural movement throughout.
-CONTINUOUS 12-SECOND ACTION: First show a candid observer view of the friends naturally conversing and doing an ordinary action. They focus on each other, not the camera. Keep their brief in-scene dialogue natural and audible. At a clear story point, one friend begins explaining the topic and says this exact hook once: \"{selected_hook}\". As the hook starts, make a smooth uncut move to a front-facing teaching shot. The speaker looks into the lens, addresses the viewer as \"you\", and acts as narrator with clear gestures. Leave the rest of the explanation for the post-clip narration. Topic: {selected_topic}. Script meaning: {visual_script}
-CAMERA AND LIGHT: Begin with an external candid two-shot. As the hook begins, smoothly arc to an eye-level front-facing medium close-up; the lens represents the viewer. Keep the speaker centered and sharply lit against a cinematic dark background. One continuous take, no sudden reframing.
-MOTION AND CONTINUITY: Believable timing, facial animation, eye-lines, hand movement, and prop interaction; same friends and location throughout.
-EXCLUSIONS: No captions, text, logos, watermark, music, or external voice-over. Preserve the characters' original dialogue and scene audio. Use the hook once only; do not speak or paraphrase the remaining narration. End with a natural teaching pose."""
+    """Create a compact fixed-stage Agnes rap prompt if prompt generation fails."""
+    lyrics = "\n".join(line.strip() for line in str(script).splitlines() if line.strip())
+    return f"""FORMAT: Exactly 12 seconds, vertical 9:16, 720p, polished stylized 3D animation. A single rap performance; no intro, outro, montage, or scene change.
+STYLE: Premium expressive 3D animation, punchy music-video energy, readable faces and gestures, bold charcoal, indigo, magenta, and cyan lighting.
+RECURRING STAGE AND CHARACTERS: Reuse the same recognizable small performance stage in every video: dark charcoal floor, indigo backdrop, one warm overhead spotlight, magenta/cyan side lights, subtle crowd silhouettes, and two standing microphones. Two adult animated rappers face each other across the stage. The lead rapper is on the left and performs; the second rapper stays on the right, listening and reacting silently. Keep the stage layout, lighting, and camera geography consistent throughout.
+12-SECOND PERFORMANCE: Start the beat and lead vocal immediately. The lead delivers these four lyric lines exactly, in order, with clear rhythmic timing and natural lip sync; do not add words, ad-libs, dialogue, or repeat a line:
+{lyrics}
+The second rapper reacts with expressive nods and gestures but does not speak. Finish the last lyric by 11.5 seconds and let the beat land before the 12-second end. Topic inspiration only: {selected_topic}. Do not turn the lyrics into an explanation or lesson.
+AUDIO: Include a cool, original, energetic hip-hop beat and the lead's audible rap in the generated video's native audio. Use no recognizable existing song, sample, melody, artist imitation, or copyrighted lyrics. Balance the vocal clearly above the beat.
+CAMERA AND LIGHT: Keep both rappers facing each other in the same stage geography; use lively but smooth medium two-shots and close framing without cuts away from the stage. Maintain vertical safe-area composition with clear stage lighting.
+EXCLUSIONS: No captions, text, logos, watermarks, external narration, stock footage, Pexels, or added music track. The supplied four lines are the only words spoken or sung."""
 
 
-def _try_agnes_visual(common, *, selected_topic, research_path, strategy_path,
-                      script_path, manifest_path, output_path):
+def _try_agnes_music_video(common, *, selected_topic, research_path, strategy_path,
+                           script_path, manifest_path, output_path):
     prompt_path = manifest_path.parent / "agnes_video_prompt.txt"
     try:
         strategy = json.loads(Path(strategy_path).read_text(encoding="utf-8"))
@@ -973,54 +1044,35 @@ def _try_agnes_visual(common, *, selected_topic, research_path, strategy_path,
         selected_hook = ""
     if not selected_hook:
         activity("production", "agnes_video_generation", "WARNING", {
-            "fallback": "visual_storyboard",
-        }, error="selected hook is unavailable for the Agnes dialogue handoff")
+            "fallback": "none",
+        }, error="selected rap opener is unavailable")
         return False
     prompt_request = common + f"""
-STAGE 4A — AGNES AI VISUAL PROMPT
-Read {research_path}, {strategy_path}, and the complete spoken script in {script_path}. Build a
-production-ready video prompt that faithfully visualizes the selected topic {selected_topic} and
-the script's factual meaning. Keep the script as the source of truth; do not invent a new claim.
+STAGE 4A — AGNES RAP MUSIC-VIDEO PROMPT
+Read {research_path}, {strategy_path}, and the four lyric lines in {script_path}. Write a concrete,
+production-ready Agnes prompt for the selected entertainment concept {selected_topic}. The lyrics
+are the only spoken/sung words and must be performed exactly as written. Make the finished video
+entertainment-first; do not explain psychology, teach a lesson, or add factual narration.
 
-Write a structured Agnes prompt for exactly one uninterrupted 12-second, 720p, vertical 9:16
-animated clip. It must feel like one continuous shot with no cuts, montages, transitions, time jumps,
-or inserted B-roll. Structure the prompt with these labeled sections: FORMAT, STYLE AND PALETTE,
-CHARACTERS AND SETTING, CONTINUOUS 12-SECOND ACTION, CAMERA AND LIGHT, MOTION AND CONTINUITY,
-EXCLUSIONS.
+Write a structured prompt with exactly these sections: FORMAT, STYLE, RECURRING STAGE AND
+CHARACTERS, 12-SECOND PERFORMANCE, CAMERA AND LIGHT, AUDIO, EXCLUSIONS. It must demand an exactly
+12-second, 720p, vertical 9:16 animated music video. Every video uses the same recognizable stage:
+dark charcoal floor, indigo backdrop, warm overhead spotlight, magenta/cyan side lights, subtle
+crowd silhouettes, and two standing microphones. Two adult rappers face each other across the stage;
+the left-side lead performs the supplied four lines while the right-side rapper silently reacts.
+Keep stage layout, lighting, character positions, and camera geography consistent.
 
-STYLE AND PALETTE: premium original stylized 3D animation, cinematic composition, dramatic dark
-navy/charcoal background with controlled warm accent colors and soft rim light. Keep faces, gestures,
-and key props clearly visible against the dark background; never make the scene muddy or unreadable.
-Make the animated look unmistakable: visibly stylized 3D characters and environments, expressive
-animation, polished cinematic shading, never live action, photorealistic, or documentary footage.
-Use expressive believable characters, specific wardrobe and props, tactile materials, natural acting,
-and physically coherent motion. Maintain the same characters and location for the full clip.
+The lead starts rapping immediately over a cool original hip-hop beat. Fit the exact four lyric lines
+into the 12 seconds, with clear rhythmic delivery and matching lip sync. Complete the lyrics by
+11.5 seconds and leave only a brief beat finish. Do not add a spoken intro, outro, ad-libs, repeated
+lyrics, or extra dialogue. The second rapper never speaks. Create an original beat only; no known
+song, sample, melody, artist imitation, or copyrighted lyrics. No post-clip voice-over, Pexels,
+stock footage, or separate sound track.
 
-CONTINUOUS 12-SECOND ACTION: start with a candid, natural observer view of two friends focused on
-their own conversation and ordinary action. Let them complete a small, believable interaction with
-natural pauses, gestures, audible original Agnes voices, and matching facial animation; neither looks
-at or performs for the camera. At a clear story point, one character starts explaining the
-psychological point aloud. The explainer's first explanatory line must be this exact selected hook:
-"{selected_hook}". As that line begins, smoothly move the camera into a front-facing, direct-to-viewer
-teaching shot without a cut. The camera now represents the viewer's perspective: the speaker looks
-into the lens, addresses "you" naturally, and acts as the narrator, using clear gestures and a faithful
-visual metaphor. Use the hook only once; do not recite or paraphrase the remaining script. Leave its
-explanation unfinished for the narration that follows the clip. Provide time ranges totaling exactly
-12 seconds: candid conversation/action first, explanatory hook begins, camera shift into the viewer-
-addressing shot, then brief visual teaching continuation.
-
-CAMERA AND LIGHT: state the candid observer composition for the opening, keeping the camera outside
-the friends' interaction. Then show the smooth move to the speaker's front-facing viewer-perspective
-teaching shot once the hook starts. The speaker addresses the viewer as "you" through the lens. Include
-lens/depth impression, key/fill/rim lighting, contrast, and central vertical safe-area readability.
-The move is continuous, not a cut. Avoid frantic motion and sudden reframing.
-
-EXCLUSIONS: no captions, text, letters, logos, watermarks, background score, or external voice-over.
-Generate only the characters' brief in-scene dialogue, the exact selected hook once, and natural
-matching scene sound; preserve Agnes's original audio in the final video. The remaining canonical
-narration and music begin after the Agnes clip ends. Return only the finished prompt, under 350 words.
-Save it at exactly {prompt_path}; do not edit the manifest or generate video in this prompt stage.
-End with AGNES_PROMPT_FILE={prompt_path}.
+Use polished stylized 3D characters, lively stage performance, expressive reactions, and smooth
+camera movement while remaining on the same stage. No captions, text, logos, or watermarks.
+Return only the finished prompt, under 350 words. Save it at exactly {prompt_path}; do not edit the
+manifest or generate video in this prompt stage. End with AGNES_PROMPT_FILE={prompt_path}.
 """
     prompt_issue = None
     if _run_cycle_stage("agnes_video_prompt", prompt_request, [prompt_path]) is None:
@@ -1035,8 +1087,8 @@ End with AGNES_PROMPT_FILE={prompt_path}.
     elif len(prompt) > 4000:
         prompt_issue = f"generated prompt was {len(prompt)} characters; Agnes limit is 4000"
     elif prompt and any(section not in prompt.casefold() for section in (
-            "format", "style and palette", "characters and setting",
-            "continuous 12-second action", "camera and light", "exclusions")):
+            "format", "style", "recurring stage and characters", "12-second performance",
+            "camera and light", "audio", "exclusions")):
         prompt_issue = "generated prompt omitted one or more required sections"
     if prompt_issue:
         original_prompt_chars = len(prompt)
@@ -1046,7 +1098,7 @@ End with AGNES_PROMPT_FILE={prompt_path}.
             prompt_path.write_text(prompt + "\n", encoding="utf-8")
         except OSError as exc:
             activity("production", "agnes_video_generation", "WARNING", {
-                "fallback": "visual_storyboard", "prompt_chars": len(prompt),
+                "fallback": "none", "prompt_chars": len(prompt),
             }, error=f"could not save compact prompt: {type(exc).__name__}: {exc}")
             return False
         activity("production", "agnes_video_generation", "WARNING", {
@@ -1059,22 +1111,24 @@ End with AGNES_PROMPT_FILE={prompt_path}.
     generated_video_path = manifest_path.parent / "agnes_source.mp4"
     activity("production", "agnes_video_generation", "STARTED", {
         "provider": "Agnes AI", "model": "agnes-video-2.5-flash",
-        "duration_s": 12, "aspect_ratio": "9:16", "visual_style": "original stylized 3D animation",
+        "duration_s": 12, "aspect_ratio": "9:16",
+        "visual_style": "recurring-stage stylized 3D rap music video",
     })
     try:
         generation_request = common + f"""
-STAGE 4B — GENERATE THE SCRIPT-SPECIFIC AGNES VIDEO BEFORE TTS
-The preceding Hermes stage created the structured prompt from the complete script. Use it unchanged:
+STAGE 4B — GENERATE THE COMPLETE AGNES RAP MUSIC VIDEO
+Use the preceding structured prompt unchanged:
 <agnes_visual_prompt>
 {prompt}
 </agnes_visual_prompt>
 
 Invoke the agnes_video_generator tool exactly once with that complete prompt unchanged and
-output_path exactly {generated_video_path}. The clip must be a cohesive vertical 9:16 animated
-visual story lasting about 12 seconds. Include the requested original character dialogue and scene
-sound in its audio track; do not add a narrator, captions, background score, or on-screen text. Do not
-call another video service, generate or edit a substitute clip, or modify any other cycle files. Wait
-for the tool result and report its video_path. End with AGNES_VIDEO_FILE={generated_video_path}.
+output_path exactly {generated_video_path}. The result is the entire finished video: exactly 12
+seconds, vertical 9:16, with the lead rapper performing the supplied lyrics and an original beat in
+the native audio. Do not add post-clip narration, stock footage, a separate soundtrack, captions, or
+on-screen text. Do not call another video service, generate or edit a substitute clip, or modify any
+other cycle files. Wait for the tool result and report its video_path. End with
+AGNES_VIDEO_FILE={generated_video_path}.
 """
         result = run_hermes(generation_request, required_tool="agnes_video_generator")
         if not result or not generated_video_path.is_file():
@@ -1094,35 +1148,14 @@ for the tool result and report its video_path. End with AGNES_VIDEO_FILE={genera
         ], cwd=BASE_DIR, capture_output=True, text=True, check=False, timeout=30)
         if (audio_probe.returncode != 0
                 or not json.loads(audio_probe.stdout or "{}").get("streams")):
-            raise AgnesGenerationError("Agnes output has no original dialogue/audio track")
-        if duration < 12.0:
-            normalized_video_path = manifest_path.parent / "agnes_source_12s.mp4"
-            normalize_result = subprocess.run([
-                "ffmpeg", "-y", "-i", str(generated_video_path),
-                "-map", "0:v:0", "-map", "0:a?",
-                "-vf", f"tpad=stop_mode=clone:stop_duration={12.0 - duration:.3f}",
-                "-t", "12", "-c:v", "libx264", "-preset", "veryfast",
-                "-c:a", "aac", "-b:a", "192k",
-                "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-                str(normalized_video_path),
-            ], cwd=BASE_DIR, capture_output=True, text=True, check=False, timeout=180)
-            if normalize_result.returncode != 0 or not normalized_video_path.is_file():
-                raise AgnesGenerationError(
-                    "could not normalize Agnes output to 12 seconds: "
-                    + ((normalize_result.stderr or "").strip()[-500:] or "ffmpeg made no output")
-                )
-            generated_video_path = normalized_video_path
-            duration, width, height, orientation = probe_footage(generated_video_path)
-            if duration < 11.98:
-                raise AgnesGenerationError("normalized Agnes output is shorter than 12 seconds")
+            raise AgnesGenerationError("Agnes output has no native rap-and-beat audio track")
         agnes_segment_duration = duration
         clips = [{
             "path": str(generated_video_path.resolve()),
             "duration": agnes_segment_duration,
-            "narration_weight_s": agnes_segment_duration,
-            "scene": "Agnes-generated visual story",
-            "narration_text": script_path.read_text(encoding="utf-8").strip(),
-            "visual_role": "generated_short_story",
+            "scene": "Agnes-generated rap music video",
+            "narration_text": "",
+            "visual_role": "agnes_rap_music_video",
             "shot_type": "cinematic",
             "motion": "static",
             "reframe": "center",
@@ -1134,11 +1167,15 @@ for the tool result and report its video_path. End with AGNES_VIDEO_FILE={genera
             "emphasis": False,
         }]
         project = json.loads(manifest_path.read_text(encoding="utf-8"))
-        project = _restore_canonical_manifest_fields(
-            project, cycle_id=ACTIVE_ACTIVITY.cycle_id, selected_topic=selected_topic,
-            script_path=script_path, narration_path=manifest_path.parent / "narration.mp3",
-            output_path=output_path,
-        )
+        project["production_format"] = "agnes_rap_music_video"
+        project["script_path"] = str(Path(script_path).resolve())
+        project["narration"] = None
+        project["music"] = None
+        project["audio_plan"] = {
+            "audio_source": "agnes_native",
+            "music_intent": {"mood": "energetic hip-hop", "energy": 0.9},
+        }
+        project["output"] = str(Path(output_path).resolve())
         project["clips"] = clips
         project["visual_generation"] = {
             "provider": "Agnes AI",
@@ -1148,21 +1185,22 @@ for the tool result and report its video_path. End with AGNES_VIDEO_FILE={genera
             "source_duration_s": duration,
             "agnes_segment_duration_s": agnes_segment_duration,
             "native_audio_preserved": True,
+            "stage": "recurring_two_rapper_stage",
         }
         atomic_json(manifest_path, project)
     except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
         generated_video_path.unlink(missing_ok=True)
-        activity("production", "agnes_video_generation", "WARNING", {
-            "fallback": "visual_storyboard",
+        activity("production", "agnes_video_generation", "FAILED", {
+            "fallback": "none",
         }, error=f"{type(exc).__name__}: {exc}")
-        log(f"AGNES_VIDEO=UNAVAILABLE; using existing visual storyboard ({type(exc).__name__}: {exc})")
+        log(f"AGNES_VIDEO=FAILED; no Pexels or storyboard fallback ({type(exc).__name__}: {exc})")
         return False
     except (RuntimeError, ImportError) as exc:
         generated_video_path.unlink(missing_ok=True)
-        activity("production", "agnes_video_generation", "WARNING", {
-            "fallback": "visual_storyboard",
+        activity("production", "agnes_video_generation", "FAILED", {
+            "fallback": "none",
         }, error=f"{type(exc).__name__}: {exc}")
-        log(f"AGNES_VIDEO=UNAVAILABLE; using existing visual storyboard ({type(exc).__name__}: {exc})")
+        log(f"AGNES_VIDEO=FAILED; no Pexels or storyboard fallback ({type(exc).__name__}: {exc})")
         return False
 
     activity("production", "agnes_video_generation", "SUCCESS", {
@@ -1170,10 +1208,9 @@ for the tool result and report its video_path. End with AGNES_VIDEO_FILE={genera
         "source_video": str(generated_video_path),
         "duration_s": duration,
         "resolution": f"{width}x{height}",
-        "pexels_tail_added": False,
-        "fallback": "not_needed",
+        "native_audio_preserved": True,
     })
-    log("AGNES_VIDEO=SUCCESS; using Agnes-generated visual with canonical narration and audio")
+    log("AGNES_VIDEO=SUCCESS; using Agnes-generated 12-second rap video and native beat")
     return True
 
 
@@ -1597,12 +1634,14 @@ def _autonomous_cycle_body():
         "script_path": str(script_path),
         "hook": "",
         "retention": {},
+        "production_format": "agnes_rap_music_video",
         "clips": [],
-        "narration": str(narration_path),
+        "narration": None,
         "music": None,
         "audio_plan": {
-            "video_mood": "cinematic documentary",
-            "music_intent": {},
+            "video_mood": "original energetic hip-hop",
+            "audio_source": "agnes_native",
+            "music_intent": {"mood": "energetic hip-hop", "energy": 0.9},
             "sfx_events": [],
         },
         "publishing_metadata": {},
@@ -1612,7 +1651,7 @@ def _autonomous_cycle_body():
     activity("decision", "curated_topic_selected", "REPORTED", {
         "topic": selected_topic,
         "rationale": selected_topic_result.get("topic_selection_rationale", ""),
-        "ranked_candidates": selected_topic_result.get("ranked_candidates", [])[:10],
+        "candidate_topics": selected_topic_result.get("candidate_topics", [])[:10],
         "avoidance_note": selected_topic_result.get("avoidance_note", ""),
         "creator_research_status": research_status,
         "source": "curated_creator_intelligence" if selected_topic_result.get("creator_evidence_available") else "editorial_fallback",
@@ -1633,11 +1672,12 @@ CURRENT-CYCLE CONTEXT:
 GLOBAL EDITORIAL RULES:
 - Channel niche: everyday social psychology, human behaviour, relationships, social dynamics, communication, and practical social skills.
 - Audience: English-speaking young people ages 12–30. Use recognizable everyday situations and plain, engaging English.
-- Keep the full scripted speech, including the exact Agnes hook, between 12 and 15 seconds. When Agnes succeeds, the character speaks the selected hook once in the clip, then canonical narration continues from the next script word over Pexels. Preserve Agnes dialogue audio and never replay the hook in TTS.
-- Never invent research findings, statistics, sources, experts, trends, or causal claims.
-- Keep each Short focused on one useful point, with no intro, padding, or extended transitions.
-- Hook from frame zero: immediate spoken line, visible action/reaction, emotion triggering like curious shock or happy or sad feeling , and concise on-screen text. No intro, logo, greeting, or fade-in.
-- Use purposeful visual changes, readable synchronized captions, and a clear payoff.
+- Make every Short an entertainment-first original rap/music video inspired by the selected topic, not an information-focused explanation or lesson.
+- Every video uses Agnes AI only: no Pexels, stock footage, external clips, TTS narration, post-clip narration, or separate music mix. The generated clip and its native rap/beat audio are the complete video.
+- Keep the final video at exactly 12 seconds or shorter. Write exactly four lyric lines with 4–6 spoken words per line (16–24 words total); no spoken intro, outro, ad-libs, repeated lines, or extra dialogue.
+- Use one recurring stage: dark charcoal floor, indigo backdrop, warm overhead spotlight, magenta/cyan side lights, subtle crowd silhouettes, and two standing microphones. Two adult rappers face each other; the left-side lead performs, and the right-side rapper reacts silently.
+- Start the lead rap and original beat immediately. Lyrics should be playful, memorable, rhythmic, and entertaining; the selected topic is inspiration, not a prompt to teach or explain.
+- The Agnes prompt must be saved for every video and require an original instrumental beat, exact lyric delivery, clear lip sync, and no text/captions. Do not imitate artists or use existing songs, samples, melodies, or lyrics.
 - Do not run AI QC, content audits, hook audits, post-render reviews, approval scores, or audio validation.
 - Keep the same canonical manifest as the source of truth. Do not create a second project.json.
 - File access: read_file accepts existing regular files only. If you need to inspect a directory
@@ -1650,7 +1690,8 @@ GLOBAL EDITORIAL RULES:
     research_prompt = common + f"""
 STAGE 1 — SELECTED-TOPIC FACTUAL RESEARCH
 Research ONLY this selected topic: {selected_topic}
-Save a UTF-8 JSON file at exactly: {research_path}
+Use the write_file tool to create a UTF-8 JSON file at exactly: {research_path}; do not substitute
+a final-answer summary for the file.
 Use a compact structure with: selected_topic, plain_language_explanation, established_findings,
 important_caveats, common_misconceptions, everyday_examples, useful_takeaway, and sources.
 Each source must contain title, publisher, URL, and the exact claim it supports. Prefer primary
@@ -1662,23 +1703,29 @@ End your response with RESEARCH_FILE={research_path}.
     if _run_cycle_stage("topic_research", research_prompt, [research_path]) is None:
         return False
 
-    # 3. Turn research into a retention-led creative treatment and choose the hook.
+    # 3. Turn the selected topic into an entertainment-led rap concept and choose its opener.
     strategy_prompt = common + f"""
-STAGE 2 — CONTENT STRATEGY AND HOOK SELECTION
-Read {research_path}. Create a focused treatment for the selected topic.
+STAGE 2 — RAP CONCEPT AND OPENING-LINE SELECTION
+Read {research_path}. Use the selected topic as inspiration for an entertaining, original rap
+music video. Use research only to avoid misleading implications; do not make a lesson or explain
+the topic.
 Save JSON at exactly: {strategy_path}
 Include: core_viewer_problem, one_sentence_promise, viewer_relevance, growth_hypothesis,
-format_choice, story_beats, payoff, and at least five genuinely different hook_candidates.
-For each hook candidate include format, exact_line, visual_opening, clarity, curiosity,
-emotional_relevance, credibility, and immediate_comprehension. Select one strongest truthful
-hook and record selected_hook, selected_hook_format, and selection_reason. Include no fake
-urgency, unsupported authority, or sensational claims. Keep the promise narrow enough to fulfil
-in a 12–15 second spoken script of 30–40 words. If Agnes succeeds, it speaks the selected hook once
-and the following voice-over continues only with the remaining script on Pexels footage.
-Do not write the full script or choose titles yet.
+format_choice, story_beats, payoff, and exactly five short hook_candidates. Each candidate must
+be an original rap opening line of 4–6 spoken words. Select the most memorable playful opener and
+record its exact text as selected_hook, plus selected_hook_format and selection_reason.
+Avoid factual claims, fake urgency, insulting real people, or copying recognizable songs/artists.
+The selected_hook must be the exact first line of the four-line rap. Do not write full lyrics or
+choose titles yet.
 End your response with STRATEGY_FILE={strategy_path}.
 """
     if _run_cycle_stage("content_strategy", strategy_prompt, [strategy_path]) is None:
+        return False
+    try:
+        strategy, selected_hook = _load_content_strategy(strategy_path)
+    except (OSError, ValueError) as exc:
+        activity("production", "strategy_handoff", "FAILED", error=exc)
+        log(f"STAGE_FAILED=scriptwriting; content strategy handoff was invalid: {exc}")
         return False
 
     # 4. Write the script and initialize the one canonical manifest.
@@ -1689,31 +1736,26 @@ End your response with STRATEGY_FILE={strategy_path}.
         log(f"STAGE_FAILED=scriptwriting; canonical manifest was invalid before script stage: {exc}")
         return False
     script_prompt = common + f"""
-STAGE 3 — SCRIPTWRITING
-Read {research_path} and {strategy_path}. Write the complete spoken narration to exactly:
+STAGE 3 — FOUR-LINE RAP LYRIC WRITING
+Read {research_path} and {strategy_path}. Write the complete original rap lyrics to exactly:
 {script_path}
-Use the selected hook verbatim as the first spoken line. Explain one idea clearly, use one or
-two familiar examples, preserve factual caveats, and deliver the promised payoff. Write natural
-spoken English, not an essay. Use purposeful commas and sentence breaks for natural breath
-pauses; avoid decorative ellipses and punctuation that could confuse narration alignment. Target
-30–40 spoken words and 12–15 seconds including pauses. The complete spoken script must be
-at least 12 seconds and under 15 seconds. If Agnes succeeds, the selected hook is spoken once
-in-scene, then narration begins after the clip with only the remaining words; do not put narration
-over the Agnes audio.
-Use one concise example; do not pad or rush. Write only the spoken narration
-to {script_path}. Do not edit {manifest_path} or any other cycle file. Do not generate audio,
-download footage, render, or create titles in this stage. End with SCRIPT_FILE={script_path}.
+Output exactly four lyric lines, with 4–6 spoken words on each line and 16–24 words total. The
+first line must be the exact selected_hook from {strategy_path}: {selected_hook}
+Make it catchy, playful, rhythmic, and easy to perform in a 12-second rap. The selected topic is
+creative inspiration only; do not explain it, give advice, list facts, or sound like narration.
+Write original lyrics only, without stage directions, titles, ad-libs, intro/outro, or a repeated
+chorus. Do not imitate a known artist or reuse existing lyrics. Do not edit {manifest_path} or any
+other cycle file. Do not generate audio, download footage, render, or create titles in this stage.
+End with SCRIPT_FILE={script_path}.
 """
     if _run_cycle_stage("scriptwriting", script_prompt, [script_path]) is None:
         return False
-    if not _enforce_script_word_limit(script_path, research_path, strategy_path):
+    if not _enforce_rap_script(script_path, strategy_path):
         return False
 
     # Keep the manifest machine-authored; the script model only writes script.txt.
     try:
         project = dict(script_manifest_base)
-        strategy = json.loads(strategy_path.read_text(encoding="utf-8"))
-        selected_hook = str(strategy.get("selected_hook") or "").strip()
         hook_candidates = strategy.get("hook_candidates")
         if not isinstance(hook_candidates, list):
             hook_candidates = []
@@ -1757,176 +1799,17 @@ download footage, render, or create titles in this stage. End with SCRIPT_FILE={
         log(f"STAGE_FAILED=scriptwriting; invalid canonical manifest: {exc}")
         return False
 
-    # Generate the silent Agnes visual from the completed script before TTS.
-    agnes_visual_ready = _try_agnes_visual(
+    # Agnes generates the complete rap video and native beat; there is no TTS or stock-footage path.
+    agnes_video_ready = _try_agnes_music_video(
         common, selected_topic=selected_topic, research_path=research_path,
         strategy_path=strategy_path, script_path=script_path,
         manifest_path=manifest_path, output_path=output_path,
     )
-
-    # TTS first measures the full script; for Agnes, replace it with only the unspoken continuation.
-    narration_duration_s = _generate_cycle_narration(
-        script_path, narration_path, strategy_path,
-    )
-    if narration_duration_s is None:
+    if not agnes_video_ready:
+        activity("production", "music_video_generation", "FAILED", error="Agnes did not generate the required rap video")
         return False
-    full_script_duration_s = narration_duration_s
-    narration_script_path = script_path
-    if agnes_visual_ready:
-        try:
-            narration_duration_s, narration_script_path = _make_agnes_narration_continuation(
-                script_path=script_path, strategy_path=strategy_path,
-                narration_path=narration_path, full_duration_s=narration_duration_s,
-                manifest_path=manifest_path,
-            )
-        except (OSError, ValueError, TypeError, json.JSONDecodeError,
-                subprocess.SubprocessError, RuntimeError) as exc:
-            activity("production", "agnes_narration_continuation", "FAILED", {
-                "fallback": "visual_storyboard",
-            }, error=f"{type(exc).__name__}: {exc}")
-            log(f"AGNES_NARRATION_HANDOFF=FAILED; using visual storyboard ({type(exc).__name__}: {exc})")
-            backup_paths = [Path(manifest_path).parent / f"full_script_{Path(str(narration_path) + suffix).name}"
-                            for suffix in ("", ".timings.json", ".source.json")]
-            if all(path.is_file() for path in backup_paths):
-                try:
-                    _restore_full_script_narration(narration_path, manifest_path)
-                except (OSError, ValueError, TypeError, json.JSONDecodeError) as restore_exc:
-                    activity("production", "agnes_narration_continuation", "FAILED", error=restore_exc)
-                    return False
-            project = json.loads(manifest_path.read_text(encoding="utf-8"))
-            project["clips"] = []
-            project.pop("visual_generation", None)
-            project.pop("narration_start_offset_s", None)
-            project.pop("narration_script_path", None)
-            atomic_json(manifest_path, project)
-            agnes_visual_ready = False
-    project = json.loads(manifest_path.read_text(encoding="utf-8"))
-    project["narration"] = str(narration_path)
-    if agnes_visual_ready:
-        project["narration_script_path"] = str(narration_script_path)
-    atomic_json(manifest_path, project)
-    if agnes_visual_ready:
-        agnes_visual_ready = _append_agnes_pexels_tail(
-            selected_topic=selected_topic,
-            script_path=narration_script_path,
-            narration_timings_path=Path(str(narration_path) + ".timings.json"),
-            narration_duration_s=narration_duration_s,
-            manifest_path=manifest_path,
-        )
-        if not agnes_visual_ready:
-            try:
-                _restore_full_script_narration(narration_path, manifest_path)
-                narration_script_path = script_path
-                narration_duration_s = full_script_duration_s
-                log("AGNES_NARRATION_HANDOFF=restored_full_script_for_storyboard_fallback")
-            except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-                activity("production", "agnes_narration_continuation", "FAILED", error=exc)
-                log(f"STAGE_FAILED=narration; could not restore full-script narration: {exc}")
-                return False
-        else:
-            for backup in Path(manifest_path).parent.glob("full_script_narration.mp3*"):
-                backup.unlink(missing_ok=True)
 
-    # 5. Storyboard and acquire footage; choose the mandatory mood-matched music.
-    footage_context = """
-FOOTAGE RULES:
-- Search local footage semantically for each scene using production/footage_search.py.
-- Use only existing local Pexels videos with vertical resolution of at least 720x1280. Prefer
-  relevant existing drone footage. Never download or fetch new footage. If no drone or close topic
-  match exists, select the closest suitable existing vertical Pexels clip.
-- Use multiple relevant moving clips; never use a static image as the primary visual.
-- For relationships/social dynamics, prefer relevant adult interactions and non-explicit footage.
-- Change visual source about every 2–3 seconds; map each clip to the exact next contiguous script passage.
-- Select enough suitable footage paths to give each 2–3 second beat a distinct visual source.
-  Avoid repeating a filepath within this Short when other suitable clips are available. Clips
-  used in earlier Shorts remain eligible and should be reused whenever their visual content fits
-  the current scene. If the local library has limited choices, continue production with the best
-  available footage; clip variety must never cause production to fail.
-- Keep captions concise, synchronized, mobile-readable, and inside the 0.55–0.72 vertical safe band.
-- Describe mood-matched music intent and contextual sound-effect anchors in audio_plan. Python
-  resolves all music and SFX paths from the local library and resolves anchor times from narration
-  word-boundary metadata. Never write asset paths or guessed timestamps.
-"""
-    storyboard_prompt = common + f"""
-STAGE 4 — VISUAL STORYBOARD, FOOTAGE, MUSIC AND SFX PLAN
-Read {research_path}, {strategy_path}, and {script_path}. Inspect the active renderer's actual
-manifest schema before adding renderer-specific fields. Update ONLY the visual/audio production
-fields in the existing canonical manifest {manifest_path}; preserve cycle_id, selected_topic,
-script_path, hook, retention, and output. Search and select existing local vertical Pexels footage
-only; do not download footage. Prefer suitable existing drone shots. Populate clips with path,
-duration, scene, narration_text, visual_role,
-shot_type, motion, reframe, zoom, transition, caption, caption_y_fraction, caption_style, and
-emphasis as supported by the editor. Ensure all script passages are covered in order.
-{footage_context}
-Set each clips[].reframe to the string "center", "left", or "right". Do not use arrays or
-coordinate lists. Invalid optional framing hints fall back to center during rendering.
-Set audio_plan.video_mood to a short string and audio_plan.music_intent to a JSON object with
-string keys mood and atmosphere plus numeric energy, intensity, and tension values from 0–1.
-Do not write music_intent as prose or a list. Describe the video's overall mood, music mood,
-energy (0–1), emotional intensity (0–1), tension (0–1), and desired atmosphere in those fields.
-Python selects the local music path automatically; do not set music to a filesystem path.
-Add a context-aware audio_plan.sfx_events list, normally 1–3 purposeful events for a 12–15 second
-Short when appropriate local effects exist. Keep the total storyboard between 12 and 15 seconds and do not
-add holds or transition tails beyond the narration. Each event should include event_id, category, anchor_text
-(an exact short phrase from the script), purpose, volume (0–1), and optional duration_s/fade_in_s/
-fade_out_s. Choose transitions, reveals, impacts, ambience, or suspense only where the visual and
-spoken moment supports them; do not invent exact timestamps or asset paths. Do not synthesize
-narration, render, or create publishing metadata yet. Before finishing, reopen the manifest and
-confirm every selected clip path is recorded exactly in clips[].path and exists on disk. End with
-PROJECT_MANIFEST={manifest_path} and SELECTED_FOOTAGE_PATHS=<comma-separated exact paths>.
-This stage is storyboard-only: do not invoke video_editor.py, ffmpeg, or any render command. The
-orchestrator runs the canonical renderer after this stage. Do not pass a cycle directory to read_file;
-list the directory first, then read specific files. Do not edit or rebuild footage_catalog.json.
-"""
-    if not agnes_visual_ready and _run_cycle_stage(
-            "visual_storyboard", storyboard_prompt, [manifest_path]) is None:
-        return False
-    if not agnes_visual_ready:
-        try:
-            project = json.loads(manifest_path.read_text(encoding="utf-8"))
-            project = _restore_canonical_manifest_fields(
-                project, cycle_id=ACTIVE_ACTIVITY.cycle_id, selected_topic=selected_topic,
-                script_path=script_path, narration_path=narration_path, output_path=output_path,
-            )
-            atomic_json(manifest_path, project)
-            clips = project.get("clips")
-            if not isinstance(clips, list) or not clips:
-                fallback_paths = _fallback_storyboard_from_existing_footage(
-                    project, script_path, manifest_path,
-                )
-                clips = project["clips"]
-                activity("production", "visual_storyboard_fallback", "WARNING", {
-                    "reason": "storyboard agent returned no clips",
-                    "existing_local_clips": len(fallback_paths),
-                    "paths": fallback_paths,
-                })
-                log(f"VISUAL_STORYBOARD_FALLBACK=existing_local_footage; clips={len(fallback_paths)}")
-            raw_clip_paths = [Path(str(clip.get("path", "")))
-                              for clip in clips if isinstance(clip, dict) and clip.get("path")]
-            if len(raw_clip_paths) != len(clips) or any(not item.is_absolute() for item in raw_clip_paths):
-                raise ValueError("every storyboard clip must have an absolute file path")
-            replacements = _repair_unavailable_footage(project, manifest_path)
-            if replacements:
-                activity("production", "missing_footage_recovered", "WARNING",
-                         {"replacements": replacements},
-                         error="storyboard referenced missing files; substituted verified local portrait footage")
-                log(f"FOOTAGE_RECOVERY=REPLACED_MISSING_PATHS count={len(replacements)}")
-                raw_clip_paths = [Path(str(clip["path"])) for clip in clips]
-            clip_paths = [item.resolve(strict=True) for item in raw_clip_paths]
-            if any(not item.is_file() for item in clip_paths):
-                raise ValueError("every selected storyboard clip must resolve to a regular file")
-            non_pexels = [str(item) for item in clip_paths
-                          if not item.name.casefold().startswith("pexels_")]
-            if non_pexels:
-                raise ValueError("storyboard must use existing Pexels video files only: "
-                                 + ", ".join(non_pexels[:3]))
-            # Validate selected storyboard sources; unselected search results need not exist.
-        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-            activity("production", "visual_audio_handoff", "FAILED", error=exc)
-            log(f"STAGE_FAILED=visual_storyboard; invalid footage handoff: {exc}")
-            return False
-
-    # 7. Render exactly once through the canonical editor; no AI QC or audio checks.
+    # 5. Render only the generated Agnes video and its native rap/beat audio.
     activity("production", "render", "STARTED", {"manifest": str(manifest_path)})
     render_env = os.environ.copy()
     render_env["HERMES_YOUTUBE_CANONICAL_MANIFEST"] = str(manifest_path)
@@ -1945,12 +1828,13 @@ list the directory first, then read specific files. Do not edit or rebuild foota
         rendered_duration_s = _validate_rendered_duration(output_path)
     except (OSError, ValueError) as exc:
         activity("production", "render_duration_validation", "FAILED", {
-            "minimum_duration_s": MIN_NARRATION_DURATION_SECONDS,
+            "minimum_duration_s": MIN_MUSIC_VIDEO_DURATION_SECONDS,
             "maximum_duration_s": MAX_VIDEO_DURATION_SECONDS,
         }, error=exc)
         log(
-            f"STAGE_FAILED=render; rendered video must be at least {MIN_NARRATION_DURATION_SECONDS:.1f} seconds "
-            f"and under {MAX_VIDEO_DURATION_SECONDS:.1f} seconds "
+            f"STAGE_FAILED=render; rendered music video must be at least "
+            f"{MIN_MUSIC_VIDEO_DURATION_SECONDS:.1f} seconds and no more than "
+            f"{MAX_VIDEO_DURATION_SECONDS:.1f} seconds "
             f"or could not be measured: {exc}"
         )
         return False
@@ -1971,9 +1855,10 @@ list the directory first, then read specific files. Do not edit or rebuild foota
     metadata_prompt = common + f"""
 STAGE 5 — TITLE SELECTION AND SEO METADATA
 Read the canonical script at {script_path}, the topic research at {research_path}, the
-content strategy at {strategy_path}, and the rendered manifest at {manifest_path}. Use only
-claims supported by those materials. Choose a clear, accurate title that represents the finished
-Short. Write one strict JSON object to exactly {metadata_stage_path} with these fields:
+content strategy at {strategy_path}, and the rendered manifest at {manifest_path}. Choose a catchy,
+accurate title for the finished original rap music video. The description should promote the
+entertainment and performance, not explain the topic or invent factual claims. Write one strict
+JSON object to exactly {metadata_stage_path} with these fields:
 - title: the selected title, 1-100 characters.
 - Keep the title tightly aligned with this authoritative selected topic: {selected_topic}
   Preserve its core subject; a catchy rephrasing is fine, but do not switch to an adjacent idea.
@@ -1982,11 +1867,11 @@ Short. Write one strict JSON object to exactly {metadata_stage_path} with these 
 - alternative_titles: exactly 3 distinct alternatives, none equal to the selected title.
 - selected_title_score: the numeric score of the selected candidate.
 - selected_title_trigger: why this title best represents the video and creates clear curiosity.
-- description: 2-4 concise factual sentences followed by exactly 3 relevant, unique hashtags.
+- description: 2-4 concise entertainment-focused sentences followed by exactly 3 relevant, unique hashtags.
 - tags: exactly 5 distinct relevant tags, each no longer than 30 characters.
 - Recent titles from generated cycles: {json.dumps(recent_titles, ensure_ascii=False)}
-- Do not repeat or closely rephrase a recent title. If the topic overlaps, use a new, accurate
-  framing supported by the script and include a distinct option among the candidates.
+- Do not repeat or closely rephrase a recent title. If the topic overlaps, use a new, entertaining
+  framing that matches the rap lyrics and include a distinct option among the candidates.
 Do not invent performance, search-volume, or click-through claims. Do not use title fallbacks,
 empty values, or write to the canonical manifest. Save valid strict JSON only. End with
 METADATA_FILE={metadata_stage_path}.

@@ -23,6 +23,23 @@ class RetiredResearchAdapterTests(unittest.TestCase):
 
 
 class AgentRuntimeTests(unittest.TestCase):
+    def test_groq_model_configuration_is_used_without_runtime_migration(self):
+        response = type("Response", (), {
+            "raise_for_status": lambda self: None,
+            "json": lambda self: {"choices": [{"message": {"content": "response"}}]},
+        })()
+        with patch.dict("os.environ", {
+                "GROQ_API_KEY": "test-key",
+                "GROQ_MODEL": "openai/gpt-oss-120b",
+        }, clear=True), \
+             patch.object(agent_runtime, "load_local_env"), \
+             patch.object(agent_runtime.requests, "post", return_value=response) as post, \
+             patch.object(agent_runtime.time, "sleep"):
+            result = agent_runtime.run_agent("test prompt")
+
+        self.assertEqual(result, "response")
+        self.assertEqual(post.call_args.kwargs["json"]["model"], "openai/gpt-oss-120b")
+
     def test_agent_retries_transient_provider_error(self):
         response = type("Response", (), {
             "raise_for_status": lambda self: None,
@@ -123,12 +140,12 @@ class FootageFallbackTests(unittest.TestCase):
 
 
 class VideoDurationLimitTests(unittest.TestCase):
-    def test_rendered_video_must_not_exceed_fifteen_seconds(self):
-        with patch.object(orchestrator, "probe_footage", return_value=(15.0, 1080, 1920, "vertical")):
-            self.assertEqual(orchestrator._validate_rendered_duration("video.mp4"), 15.0)
+    def test_rendered_music_video_must_not_exceed_twelve_seconds(self):
+        with patch.object(orchestrator, "probe_footage", return_value=(12.0, 1080, 1920, "vertical")):
+            self.assertEqual(orchestrator._validate_rendered_duration("video.mp4"), 12.0)
 
-        with patch.object(orchestrator, "probe_footage", return_value=(15.01, 1080, 1920, "vertical")):
-            with self.assertRaisesRegex(ValueError, "maximum is 15.0s"):
+        with patch.object(orchestrator, "probe_footage", return_value=(12.01, 1080, 1920, "vertical")):
+            with self.assertRaisesRegex(ValueError, "maximum is 12.0s"):
                 orchestrator._validate_rendered_duration("video.mp4")
 
     def test_unmeasurable_rendered_duration_is_rejected(self):
@@ -151,13 +168,12 @@ class SEOAndTopicTests(unittest.TestCase):
         self.assertEqual(result["optimization_source"], "caller_authored_content_passthrough")
         self.assertNotIn("title_candidates", result)
 
-    def test_topic_estimate_uses_editorial_fallback_without_performance_claims(self):
+    def test_topic_selector_does_not_invent_topics_without_creator_evidence(self):
         result = select_topic({"status": "unavailable"}, learning_state={})
         self.assertFalse(result["creator_evidence_available"])
-        self.assertIn("not search volume", result["performance_semantics"])
-        self.assertTrue(result["selected_topic"])
+        self.assertEqual(result["selected_topic"], "")
 
-    def test_topic_selector_uses_creator_evidence_and_exposes_weighted_score(self):
+    def test_topic_selector_uses_random_entertaining_creator_backed_topics_without_scores(self):
         intelligence = {
             "status": "fresh", "videos": [{"video_id": "v1", "title": "Awkward silence changes conversation"}],
             "topic_clusters": [{"cluster_id": "communication",
@@ -166,38 +182,26 @@ class SEOAndTopicTests(unittest.TestCase):
                 "video_ids": ["v1"], "emerging_topic_signal": True, "confidence": "moderate"}],
         }
         result = select_topic(intelligence, topics_history_path=Path("/does/not/exist"))
-        selected = result["ranked_candidates"][0]
-        expected = 0.70 * selected["editorial_score"]["score"] + 0.30 * selected["creator_evidence"]["score"]
-        self.assertAlmostEqual(selected["combined_score_before_duplicate_penalty"], expected, places=2)
-        self.assertEqual(result["selected_topic"], selected["topic"])
+        self.assertEqual(result["selected_topic"], result["candidate_topics"][0]["topic"])
+        self.assertIn("awkward", result["selected_topic"].lower())
+        self.assertNotIn("score", result["candidate_topics"][0])
+        self.assertNotIn("score_formula", result)
         self.assertNotIn("vidiq_status", result)
 
-    def test_topic_history_file_applies_existing_exact_and_similarity_penalties(self):
-        topic = "Why delayed replies can feel like rejection"
-        intelligence = {"status": "unavailable"}
+    def test_topic_history_excludes_a_previously_used_creator_backed_topic(self):
+        from research.creator_intelligence import ANGLE_TEMPLATES
+        topic = ANGLE_TEMPLATES["communication"]
+        intelligence = {
+            "status": "fresh",
+            "videos": [{"video_id": "v1", "title": "Awkward silence changes conversation"}],
+            "topic_clusters": [{"cluster_id": "communication", "video_ids": ["v1"]}],
+        }
         with tempfile.TemporaryDirectory() as temp:
             history = Path(temp) / "topics_used.json"
-            history.write_text(json.dumps([topic]))
-            from topic_selector import _fallback_row
-            exact_candidate = _fallback_row(topic, "communication", {topic.casefold()}, [])
-            self.assertEqual(exact_candidate["duplicate_penalty"], -100.0)
-            history.write_text(json.dumps(["Why delayed replies can feel like rejection today"]))
-            similar_candidate = _fallback_row(topic, "communication", {"why delayed replies can feel like rejection today"}, [])
-            self.assertEqual(similar_candidate["duplicate_penalty"], -40.0)
-
-    def test_topic_selector_prefers_unseen_topics_without_blocking_repeats(self):
-        with tempfile.TemporaryDirectory() as temp:
-            history = Path(temp) / "topics_used.json"
-            history.write_text(json.dumps([topic for topic, _ in __import__(
-                "topic_selector").FALLBACK_CANDIDATES]))
-            result = select_topic({"status": "unavailable"}, topics_history_path=history)
-            self.assertTrue(result["selected_topic"])
-            self.assertTrue(next(row for row in result["ranked_candidates"]
-                                 if row["topic"] == result["selected_topic"])["topic_is_new"])
-            history.write_text(json.dumps([row["topic"] for row in result["ranked_candidates"]]))
-            # Even a fully exhausted preference pool still yields a topic.
-            exhausted = select_topic({"status": "unavailable"}, topics_history_path=history)
-            self.assertTrue(exhausted["selected_topic"])
+            history.write_text(json.dumps([topic]), encoding="utf-8")
+            result = select_topic(intelligence, topics_history_path=history)
+        self.assertEqual(result["selected_topic"], "")
+        self.assertEqual(result["candidate_topics"], [])
 
     def test_selector_rejects_off_niche_topics_and_creator_title_copy(self):
         from topic_selector import is_minddecoded_topic
@@ -209,7 +213,7 @@ class SEOAndTopicTests(unittest.TestCase):
             "topic_clusters": [{"cluster_id": "communication", "original_angle_seed": exact_seed,
                 "distinct_approved_channels": 1, "video_ids": ["v1"]}]}
         result = select_topic(intelligence, topics_history_path=Path("/does/not/exist"))
-        self.assertNotIn(exact_seed, [row["topic"] for row in result["ranked_candidates"]])
+        self.assertNotIn(exact_seed, [row["topic"] for row in result["candidate_topics"]])
 
 
 class DailyTrendTests(unittest.TestCase):

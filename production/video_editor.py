@@ -523,6 +523,102 @@ def _validate_output_path(project_file, output):
     return output
 
 
+def _cycle_local_file(value, cycle_dir, label):
+    if not value:
+        raise ValueError(f"{label} path is missing")
+    path = Path(str(value)).resolve(strict=True)
+    if path.parent != cycle_dir or not path.is_file():
+        raise ValueError(f"{label} must be a cycle-local file")
+    return path
+
+
+def _render_agnes_music_video(project_file, data):
+    cycle_dir = Path(project_file).resolve().parent
+    visual = data.get("visual_generation")
+    if not isinstance(visual, dict) or visual.get("provider") != "Agnes AI":
+        raise ValueError("Agnes rap manifest must identify its video provider")
+    script = _cycle_local_file(data.get("script_path"), cycle_dir, "rap lyrics")
+    prompt = _cycle_local_file(visual.get("prompt_file"), cycle_dir, "Agnes prompt")
+    source = _cycle_local_file(visual.get("source_video"), cycle_dir, "Agnes source video")
+    if not prompt.read_text(encoding="utf-8").strip():
+        raise ValueError("Agnes prompt file is empty")
+    clips = data.get("clips")
+    if (not isinstance(clips, list) or len(clips) != 1
+            or Path(str(clips[0].get("path", ""))).resolve() != source):
+        raise ValueError("Agnes rap manifest must contain exactly its generated source video")
+    lyrics = [line.strip() for line in script.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if len(lyrics) != 4:
+        raise ValueError("Agnes rap manifest must contain exactly four lyric lines")
+    prompt.read_text(encoding="utf-8")
+
+    source_info = probe(source)
+    source_duration = probe_duration(source)
+    if (source_duration < 11.5 or source_duration > 13
+            or source_info["width"] < MIN_W or source_info["height"] < MIN_H
+            or source_info["height"] <= source_info["width"]):
+        raise ValueError("Agnes source must be a 12-second-or-shorter portrait video")
+    source_audio = run([
+        "ffprobe", "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "stream=index", "-of", "json", str(source),
+    ])
+    if not json.loads(source_audio.stdout or "{}").get("streams"):
+        raise ValueError("Agnes source is missing its native rap-and-beat audio")
+
+    output = _validate_output_path(project_file, data.get("output", "final_video.mp4"))
+    run([
+        "ffmpeg", "-y", "-i", str(source),
+        "-map", "0:v:0", "-map", "0:a:0",
+        "-vf", (
+            "scale=1080:1920:force_original_aspect_ratio=decrease,"
+            "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,"
+            "tpad=stop_mode=clone:stop_duration=12"
+        ),
+        "-af", "apad",
+        "-t", "12",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+        "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
+        str(output),
+    ])
+    if not output.is_file():
+        raise FileNotFoundError("FFmpeg did not create the Agnes rap video")
+    final_info = probe(output)
+    final_duration = probe_duration(output)
+    if (final_info["width"], final_info["height"], final_info["codec_name"]) != (
+            TARGET_W, TARGET_H, "h264"):
+        raise ValueError("rendered Agnes video must be 1080x1920 H.264")
+    if final_duration <= 0 or final_duration > 12:
+        raise ValueError(f"rendered Agnes rap video exceeds 12 seconds: {final_duration:.3f}s")
+    final_audio = run([
+        "ffprobe", "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "stream=index", "-of", "json", str(output),
+    ])
+    if not json.loads(final_audio.stdout or "{}").get("streams"):
+        raise ValueError("rendered Agnes video lost its native audio")
+
+    data["output"] = str(output.resolve())
+    data["output_duration_s"] = final_duration
+    data["narration"] = None
+    data["music"] = None
+    data["audio_source"] = "Agnes native rap and original beat"
+    data["artifact_sha256"] = hashlib.sha256(output.read_bytes()).hexdigest()
+    data["rendered_at_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    manifest_temp = Path(project_file).with_suffix(Path(project_file).suffix + ".tmp")
+    manifest_temp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(manifest_temp, project_file)
+    safe_print("AGNES_NATIVE_AUDIO_PRESERVED=true", flush=True)
+    safe_print(f"OUTPUT={output}", flush=True)
+    safe_print(f"DURATION={final_duration:.2f}", flush=True)
+    safe_print("CLIPS=1", flush=True)
+    topic = data.get("selected_topic") or data.get("topic")
+    if topic:
+        try:
+            _persist_topic_history(topic)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            safe_print(f"TOPIC_HISTORY_PERSISTENCE_WARNING: {exc}")
+    return output
+
+
 def _edit_once(project_file):
     project_file = Path(project_file).resolve(strict=True)
     expected_manifest = os.environ.get("HERMES_YOUTUBE_CANONICAL_MANIFEST")
@@ -535,6 +631,8 @@ def _edit_once(project_file):
 
     if not clips:
         raise ValueError("Project contains no video clips.")
+    if data.get("production_format") == "agnes_rap_music_video":
+        return _render_agnes_music_video(project_file, data)
 
     narration_evidence = validate_cycle_narration(project_file, data)
     narration = narration_evidence["audio"]
@@ -769,7 +867,8 @@ def edit(project_file):
         raise ValueError("canonical manifest cycle_id must match its cycle directory")
     # Fail before incrementing the render ledger or entering the bounded render
     # retry path. Narration generation/validation failures are never render retries.
-    validate_cycle_narration(project_file, data)
+    if data.get("production_format") != "agnes_rap_music_video":
+        validate_cycle_narration(project_file, data)
     ledger = project_file.parent / "render_attempts.json"
     try:
         state = json.loads(ledger.read_text(encoding="utf-8"))

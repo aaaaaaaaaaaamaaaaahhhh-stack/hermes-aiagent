@@ -68,8 +68,10 @@ def persist_creator_topic_summary(*, creator_summary=None, topic_summary=None,
         prior = memory.get("last_topic_selection", {})
         merged = dict(prior) if isinstance(prior, dict) else {}
         merged.update({key: topic_summary[key] for key in
-                       ("selected_topic", "ranked_candidates", "avoidance_note", "score_formula",
+                       ("selected_topic", "candidate_topics", "avoidance_note",
                         "creator_research_status", "creator_evidence_available") if key in topic_summary})
+        if "candidate_topics" not in topic_summary and "ranked_candidates" in topic_summary:
+            merged["candidate_topics"] = topic_summary["ranked_candidates"]
         memory["last_topic_selection"] = merged
     if topic_history_append:
         history = load_json(TOPIC_HISTORY, [])
@@ -415,7 +417,7 @@ def update(vidiq_summary=None, topic_summary=None, seo_summary=None):
     if topic_summary is not None and isinstance(topic_summary, dict) and topic_summary:
         memory["last_topic_selection"] = {
             "selected_topic": topic_summary.get("selected_topic"),
-            "ranked_candidates": topic_summary.get("ranked_candidates", []),
+            "candidate_topics": topic_summary.get("candidate_topics", topic_summary.get("ranked_candidates", [])),
             "avoidance_note": topic_summary.get("avoidance_note"),
         }
 

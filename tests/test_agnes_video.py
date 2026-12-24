@@ -88,7 +88,7 @@ class AgnesVideoClientTests(unittest.TestCase):
 
 
 class AgnesProductionFallbackTests(unittest.TestCase):
-    def test_successful_agnes_video_is_added_to_canonical_manifest(self):
+    def test_successful_agnes_rap_uses_fixed_stage_prompt_and_native_audio(self):
         import orchestrator
 
         with tempfile.TemporaryDirectory() as temp:
@@ -99,9 +99,16 @@ class AgnesProductionFallbackTests(unittest.TestCase):
             script = cycle / "script.txt"
             manifest = cycle / "project.json"
             output = cycle / "final.mp4"
-            for path in (research, strategy):
-                path.write_text("{}", encoding="utf-8")
-            script.write_text("A short narration.", encoding="utf-8")
+            research.write_text("{}", encoding="utf-8")
+            strategy.write_text(json.dumps({"selected_hook": "Spotlight steals your scene"}),
+                                encoding="utf-8")
+            script.write_text(
+                "Spotlight steals your scene\n"
+                "Now the room knows your name\n"
+                "Wait, that spotlight's just a flame\n"
+                "Pass that mic, spark the game\n",
+                encoding="utf-8",
+            )
             manifest.write_text(json.dumps({
                 "cycle_id": "cycle-1", "selected_topic": "Social cues",
                 "script_path": str(script), "output": str(output), "clips": [],
@@ -112,19 +119,22 @@ class AgnesProductionFallbackTests(unittest.TestCase):
                 expected_paths[0].write_text("A vivid portrait scene.", encoding="utf-8")
                 return "prompt generated"
 
-            def generate(_prompt, path):
-                path.write_bytes(b"mp4 bytes")
-                return path
+            def generate(_prompt, *, required_tool=None):
+                self.assertEqual(required_tool, "agnes_video_generator")
+                (cycle / "agnes_source.mp4").write_bytes(b"mp4 bytes")
+                return "video generated"
 
             with patch.object(orchestrator, "ACTIVE_ACTIVITY",
                               SimpleNamespace(cycle_id="cycle-1")), \
                  patch.object(orchestrator, "activity"), \
                  patch.object(orchestrator, "_run_cycle_stage", side_effect=write_prompt) as stage, \
                  patch.object(orchestrator.agent_runtime, "load_local_env"), \
-                 patch("production.agnes_video.generate_video", side_effect=generate), \
+                 patch.object(orchestrator, "run_hermes", side_effect=generate), \
+                 patch.object(orchestrator.subprocess, "run", return_value=SimpleNamespace(
+                     returncode=0, stdout='{"streams":[{"index":0}]}', stderr="")), \
                  patch.object(orchestrator, "probe_footage",
                               return_value=(12.0, 720, 1280, "vertical")):
-                used_agnes = orchestrator._try_agnes_visual(
+                used_agnes = orchestrator._try_agnes_music_video(
                     "common context", selected_topic="Social cues",
                     research_path=research, strategy_path=strategy,
                     script_path=script, manifest_path=manifest, output_path=output,
@@ -132,16 +142,20 @@ class AgnesProductionFallbackTests(unittest.TestCase):
 
             project = json.loads(manifest.read_text(encoding="utf-8"))
             self.assertTrue(used_agnes)
+            self.assertEqual(project["production_format"], "agnes_rap_music_video")
             self.assertEqual(project["visual_generation"]["provider"], "Agnes AI")
             self.assertEqual(Path(project["clips"][0]["path"]).name, "agnes_source.mp4")
-            self.assertEqual(project["clips"][0]["narration_text"], "A short narration.")
+            self.assertIsNone(project["narration"])
+            self.assertIsNone(project["music"])
+            self.assertEqual(project["audio_plan"]["audio_source"], "agnes_native")
             prompt_request = stage.call_args.args[1]
-            self.assertIn("premium, original stylized 3D animated-film look", prompt_request)
-            self.assertIn("exact spoken script", prompt_request)
-            self.assertIn("0–3s, 3–8s, 8–12s", prompt_request)
-            self.assertIn("garbled details", prompt_request)
+            self.assertIn("12-second", prompt_request)
+            self.assertIn("original hip-hop beat", prompt_request)
+            saved_prompt = (cycle / "agnes_video_prompt.txt").read_text(encoding="utf-8")
+            self.assertIn("Two adult animated rappers face each other", saved_prompt)
+            self.assertIn("Spotlight steals your scene", saved_prompt)
 
-    def test_agnes_failure_selects_storyboard_fallback(self):
+    def test_agnes_failure_stops_without_pexels_or_storyboard_fallback(self):
         import orchestrator
 
         with tempfile.TemporaryDirectory() as temp:
@@ -149,9 +163,16 @@ class AgnesProductionFallbackTests(unittest.TestCase):
             cycle.mkdir()
             research, strategy = cycle / "research.json", cycle / "strategy.json"
             script, manifest, output = cycle / "script.txt", cycle / "project.json", cycle / "final.mp4"
-            for path in (research, strategy):
-                path.write_text("{}", encoding="utf-8")
-            script.write_text("Narration.", encoding="utf-8")
+            research.write_text("{}", encoding="utf-8")
+            strategy.write_text(json.dumps({"selected_hook": "Spotlight steals your scene"}),
+                                encoding="utf-8")
+            script.write_text(
+                "Spotlight steals your scene\n"
+                "Now the room knows your name\n"
+                "Wait, that spotlight's just a flame\n"
+                "Pass that mic, spark the game\n",
+                encoding="utf-8",
+            )
             manifest.write_text(json.dumps({
                 "cycle_id": "cycle-2", "selected_topic": "Social cues",
                 "script_path": str(script), "output": str(output), "clips": [],
@@ -166,10 +187,10 @@ class AgnesProductionFallbackTests(unittest.TestCase):
                  patch.object(orchestrator, "activity"), \
                  patch.object(orchestrator, "_run_cycle_stage", side_effect=write_prompt), \
                  patch.object(orchestrator.agent_runtime, "load_local_env"), \
-                 patch("production.agnes_video.generate_video",
-                      side_effect=agnes_video.AgnesGenerationError("service unavailable")), \
+                 patch.object(orchestrator, "run_hermes", return_value=None), \
+                 patch.object(orchestrator.agent_runtime, "LAST_AGENT_ERROR", "service unavailable"), \
                  patch.object(orchestrator, "log") as log:
-                used_agnes = orchestrator._try_agnes_visual(
+                used_agnes = orchestrator._try_agnes_music_video(
                     "common context", selected_topic="Social cues",
                     research_path=research, strategy_path=strategy,
                     script_path=script, manifest_path=manifest, output_path=output,
@@ -177,7 +198,67 @@ class AgnesProductionFallbackTests(unittest.TestCase):
 
             self.assertFalse(used_agnes)
             self.assertFalse((cycle / "agnes_source.mp4").exists())
-            self.assertIn("AGNES_VIDEO=UNAVAILABLE", log.call_args.args[0])
+            self.assertIn("AGNES_VIDEO=FAILED; no Pexels", log.call_args.args[0])
+
+
+class RapLyricsGuardTests(unittest.TestCase):
+    def test_loads_selected_hook_before_prompting_for_lyrics(self):
+        import orchestrator
+
+        with tempfile.TemporaryDirectory() as temp:
+            strategy_path = Path(temp) / "strategy.json"
+            strategy_path.write_text(json.dumps({
+                "selected_hook": "Spotlight steals your scene",
+                "hook_candidates": ["Spotlight steals your scene"],
+            }), encoding="utf-8")
+            strategy, selected_hook = orchestrator._load_content_strategy(strategy_path)
+
+        self.assertEqual(selected_hook, "Spotlight steals your scene")
+        self.assertEqual(strategy["hook_candidates"], ["Spotlight steals your scene"])
+
+    def test_rejects_strategy_without_selected_hook(self):
+        import orchestrator
+
+        with tempfile.TemporaryDirectory() as temp:
+            strategy_path = Path(temp) / "strategy.json"
+            strategy_path.write_text(json.dumps({"hook_candidates": []}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "missing selected_hook"):
+                orchestrator._load_content_strategy(strategy_path)
+
+    def test_accepts_four_short_lines_starting_with_selected_hook(self):
+        import orchestrator
+
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "script.txt"
+            strategy = Path(temp) / "strategy.json"
+            strategy.write_text(json.dumps({"selected_hook": "Spotlight steals your scene"}))
+            script.write_text(
+                "Spotlight steals your scene\n"
+                "Now the room knows your name\n"
+                "Wait, that spotlight's just a flame\n"
+                "Pass that mic, spark the game\n",
+                encoding="utf-8",
+            )
+            self.assertTrue(orchestrator._enforce_rap_script(script, strategy))
+
+    def test_rejects_long_lyrics_instead_of_sending_them_to_agnes(self):
+        import orchestrator
+
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "script.txt"
+            strategy = Path(temp) / "strategy.json"
+            strategy.write_text(json.dumps({"selected_hook": "Spotlight steals your scene"}))
+            script.write_text(
+                "Spotlight steals your scene\n"
+                "Now the room knows your name tonight\n"
+                "Wait, that spotlight's just a flame\n"
+                "Pass that mic, spark the game\n",
+                encoding="utf-8",
+            )
+            with patch.object(orchestrator, "_run_cycle_stage", return_value=None) as correction:
+                self.assertFalse(orchestrator._enforce_rap_script(script, strategy))
+            correction.assert_called_once()
+            self.assertIn("four lyric lines", correction.call_args.args[1])
 
 
 if __name__ == "__main__":

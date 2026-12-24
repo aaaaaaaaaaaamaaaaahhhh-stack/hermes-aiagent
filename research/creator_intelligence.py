@@ -56,15 +56,15 @@ TOPIC_TAXONOMY = {
 }
 
 ANGLE_TEMPLATES = {
-    "communication": "Why small pauses can change the feeling of a conversation",
-    "relationships": "When steady attention matters more than intense attention",
-    "friendship": "How everyday reciprocity shapes a close friendship",
-    "social_anxiety": "Why an ordinary social moment can feel like rejection",
-    "boundaries": "How to set a clear boundary without escalating tension",
-    "first_impressions": "How small social cues shape a first impression",
-    "conflict": "How defensiveness can turn a small disagreement into distance",
-    "social_media": "Why an unread message can occupy so much attention",
-    "attention_and_validation": "How the need for reassurance changes social signals",
+    "communication": "Awkward chat pause: smooth save or total flop?",
+    "relationships": "Awkward date: charming move or cringe mistake?",
+    "friendship": "Friendship challenge: awkward comeback or smooth save?",
+    "social_anxiety": "Awkward moment: overthinker versus smooth comeback",
+    "boundaries": "People-pleaser challenge: can you say no?",
+    "first_impressions": "First-date fail: awkward eye contact or smooth save?",
+    "conflict": "Tiny argument: dramatic reaction or calm comeback?",
+    "social_media": "Seen-message challenge: reply now or leave on read?",
+    "attention_and_validation": "Attention check: compliment flex or awkward flop?",
 }
 
 

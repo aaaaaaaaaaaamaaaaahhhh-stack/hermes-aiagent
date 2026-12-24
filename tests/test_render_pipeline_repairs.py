@@ -269,6 +269,99 @@ class RenderRepairTests(unittest.TestCase):
             script.write_text("changed words")
             self.assertFalse(narration_cache_valid(script, output, VOICE))
 
+    def test_agnes_rap_render_preserves_native_audio_without_tts_or_music_mix(self):
+        with tempfile.TemporaryDirectory() as td:
+            cycle = Path(td) / "cycle-rap"
+            cycle.mkdir()
+            script = cycle / "script.txt"
+            prompt = cycle / "agnes_video_prompt.txt"
+            source = cycle / "agnes_source.mp4"
+            output = cycle / "final_video.mp4"
+            manifest = cycle / "project.json"
+            script.write_text(
+                "Spotlight steals your scene\n"
+                "Now the room knows your name\n"
+                "Wait, that spotlight's just a flame\n"
+                "Pass that mic, spark the game\n"
+            )
+            prompt.write_text("Agnes two-rapper stage prompt")
+            source.write_bytes(b"source")
+            manifest.write_text(json.dumps({
+                "cycle_id": cycle.name,
+                "production_format": "agnes_rap_music_video",
+                "script_path": str(script),
+                "narration": None,
+                "music": None,
+                "output": str(output),
+                "selected_topic": "Social cues",
+                "clips": [{"path": str(source)}],
+                "visual_generation": {
+                    "provider": "Agnes AI",
+                    "source_video": str(source),
+                    "prompt_file": str(prompt),
+                },
+            }))
+            commands = []
+
+            def fake_run(command):
+                commands.append(command)
+                if command[0] == "ffmpeg":
+                    Path(command[-1]).write_bytes(b"rendered")
+                return type("Result", (), {"stdout": '{"streams":[{"index":0}]}'})()
+
+            with patch.object(editor, "validate_cycle_narration",
+                              side_effect=AssertionError("rap videos must not use TTS")), \
+                 patch.object(editor, "run", side_effect=fake_run), \
+                 patch.object(editor, "probe", side_effect=[
+                     {"width": 720, "height": 1280, "codec_name": "h264"},
+                     {"width": 1080, "height": 1920, "codec_name": "h264"},
+                 ]), \
+                 patch.object(editor, "probe_duration", side_effect=[12.5, 12.0]), \
+                 patch.object(editor, "_persist_topic_history"):
+                result = editor.edit(manifest)
+
+            self.assertEqual(result, output)
+            ffmpeg = next(command for command in commands if command[0] == "ffmpeg")
+            self.assertIn("-t", ffmpeg)
+            self.assertEqual(ffmpeg[ffmpeg.index("-t") + 1], "12")
+            self.assertIn("0:a:0", ffmpeg)
+            self.assertEqual(ffmpeg.count("-i"), 1)
+            saved = json.loads(manifest.read_text())
+            self.assertIsNone(saved["narration"])
+            self.assertEqual(saved["audio_source"], "Agnes native rap and original beat")
+            self.assertEqual(saved["output_duration_s"], 12.0)
+
+    def test_agnes_rap_render_rejects_output_over_twelve_seconds(self):
+        with tempfile.TemporaryDirectory() as td:
+            cycle = Path(td) / "cycle-rap"
+            cycle.mkdir()
+            script, prompt = cycle / "script.txt", cycle / "agnes_video_prompt.txt"
+            source, output, manifest = cycle / "agnes_source.mp4", cycle / "final.mp4", cycle / "project.json"
+            script.write_text("One two three four\nFive six seven eight\nNine ten eleven twelve\nThirteen fourteen fifteen sixteen\n")
+            prompt.write_text("Agnes prompt")
+            source.write_bytes(b"source")
+            manifest.write_text(json.dumps({
+                "cycle_id": cycle.name, "production_format": "agnes_rap_music_video",
+                "script_path": str(script), "output": str(output), "clips": [{"path": str(source)}],
+                "visual_generation": {"provider": "Agnes AI", "source_video": str(source),
+                                      "prompt_file": str(prompt)},
+            }))
+
+            def fake_run(command):
+                if command[0] == "ffmpeg":
+                    Path(command[-1]).write_bytes(b"rendered")
+                return type("Result", (), {"stdout": '{"streams":[{"index":0}]}'})()
+
+            with patch.object(editor, "run", side_effect=fake_run), \
+                 patch.object(editor, "probe", side_effect=[
+                     {"width": 720, "height": 1280, "codec_name": "h264"},
+                     {"width": 1080, "height": 1920, "codec_name": "h264"},
+                 ]), \
+                 patch.object(editor, "probe_duration", side_effect=[12.0, 12.01]), \
+                 patch.object(editor, "_persist_topic_history"), \
+                 self.assertRaisesRegex(ValueError, "exceeds 12 seconds"):
+                editor.edit(manifest)
+
 
 if __name__ == "__main__":
     unittest.main()

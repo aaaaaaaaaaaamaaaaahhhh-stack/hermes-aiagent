@@ -1,6 +1,7 @@
 """Topic selector for Hermes YouTube Shorts pipeline."""
 
 import json
+import random
 import re
 from pathlib import Path
 from datetime import datetime, timezone
@@ -74,8 +75,7 @@ _OFF_NICHE = {"animal", "animals", "dog", "dogs", "cat", "cats", "geography", "c
               "capital", "capitals", "celebrity", "celebrity", "singer", "football", "basketball",
               "volcano", "planet", "space", "random", "trivia", "health", "medical", "medicine",
               "disease", "diseases", "symptom", "symptoms", "nutrition", "sleep", "anatomy"}
-_EVIDENCE_WEIGHTS = {"creator_validation": 10, "relative_interest": 35, "topic_recurrence": 20,
-                     "freshness": 15, "shorts_evidence": 10, "originality": 10}
+TOPIC_HISTORY_SIMILARITY_THRESHOLD = 0.55
 
 
 def _words(value):
@@ -93,10 +93,12 @@ def _similarity(left, right):
 def _history(path: str | Path = TOPICS_HISTORY) -> list[str]:
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError, json.JSONDecodeError):
+    except FileNotFoundError:
         return []
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"could not read topic history at {path}: {exc}") from exc
     if not isinstance(data, list):
-        return []
+        raise ValueError(f"topic history at {path} must contain a JSON list")
     return [str(item.get("topic", "") if isinstance(item, dict) else item).strip()
             for item in data if str(item.get("topic", "") if isinstance(item, dict) else item).strip()]
 
@@ -130,7 +132,7 @@ def _candidate_rows(intelligence: dict | None) -> list[dict]:
         if not isinstance(cluster, dict):
             continue
         category = str(cluster.get("cluster_id", ""))
-        topic = str(cluster.get("original_angle_seed") or ANGLE_TEMPLATES.get(category, "")).strip()
+        topic = str(ANGLE_TEMPLATES.get(category) or cluster.get("original_angle_seed") or "").strip()
         video_ids = cluster.get("video_ids")
         if (not topic or category not in TOPIC_TAXONOMY or not is_minddecoded_topic(topic, category)
                 or not isinstance(video_ids, list) or not video_ids):
@@ -145,129 +147,86 @@ def _candidate_rows(intelligence: dict | None) -> list[dict]:
     return rows
 
 
-def _creator_evidence(candidate: dict, intelligence: dict | None) -> tuple[float | None, dict]:
-    cluster = candidate.get("cluster")
-    if not isinstance(cluster, dict) or not isinstance(intelligence, dict):
-        return None, {"status": "unavailable", "factors": {}, "weights": _EVIDENCE_WEIGHTS}
-    channels = int(cluster.get("distinct_approved_channels") or 0)
-    factors = {
-        "creator_validation": 100.0 if channels > 0 else None,
-        "relative_interest": float(cluster["median_creator_relative_percentile"])
-            if isinstance(cluster.get("median_creator_relative_percentile"), (int, float)) else None,
-        "topic_recurrence": min(100.0, channels * 25.0) if channels else None,
-        "freshness": 100.0 if intelligence.get("status") == "fresh" else 80.0 if intelligence.get("status") == "cached" else 60.0,
-        "shorts_evidence": 100.0 if cluster.get("video_ids") else None,
-        "originality": max(0.0, 100.0 * (1.0 - float(candidate.get("max_creator_title_similarity") or 0.0) / 0.55)),
-    }
-    available = [(key, value, _EVIDENCE_WEIGHTS[key]) for key, value in factors.items() if value is not None]
-    if not available:
-        return None, {"status": "unavailable", "factors": factors, "weights": _EVIDENCE_WEIGHTS}
-    denominator = sum(weight for _, _, weight in available)
-    score = sum(value * weight for _, value, weight in available) / denominator
-    return round(score, 2), {"status": "available", "score": round(score, 2),
-                             "factors": factors, "weights": _EVIDENCE_WEIGHTS,
-                             "distinct_approved_channels": channels,
-                             "evidence_video_ids": cluster.get("video_ids", []),
-                             "emerging_topic_signal": cluster.get("emerging_topic_signal", False),
-                             "confidence": cluster.get("confidence", "low")}
-
-
 def select_topic(creator_intelligence=None, learning_state=None, previously_used_topics=None,
                  topics_history_path: str | Path = TOPICS_HISTORY, recent_topics=None):
-    """Select only from usable approved creator evidence."""
+    """Choose randomly from unused, entertaining topics backed by approved creator data."""
     candidates = _candidate_rows(creator_intelligence)
-    previous = []
-    if isinstance(recent_topics, list):
-        previous = [str(item.get("topic", "") if isinstance(item, dict) else item).strip()
-                    for item in recent_topics]
+    previous = _history(topics_history_path)
+    for source in (previously_used_topics, recent_topics):
+        if isinstance(source, (list, tuple, set)):
+            previous.extend(
+                str(item.get("topic", "") if isinstance(item, dict) else item).strip()
+                for item in source
+            )
     previous_norm = {item.casefold() for item in previous if item}
-    ranked = []
+    available = []
     for candidate in candidates:
-        topic, category = candidate["topic"], candidate["category"]
-        evidence_score, evidence = _creator_evidence(candidate, creator_intelligence)
-        if evidence_score is None:
-            continue
+        topic = candidate["topic"]
         history_similarity = max((_similarity(topic, prior) for prior in previous_norm), default=0.0)
         exact_repeat = topic.casefold() in previous_norm
-        penalty = -40.0 if exact_repeat or history_similarity >= 0.55 else 0.0
-        ranked.append({
+        is_new = not exact_repeat and history_similarity < TOPIC_HISTORY_SIMILARITY_THRESHOLD
+        if not is_new:
+            continue
+        cluster = candidate.get("cluster", {})
+        available.append({
             "topic": topic,
             "theme": candidate["theme"],
-            "category": category,
+            "category": candidate["category"],
             "source": "curated_creator_intelligence",
-            "score": round(max(0.0, evidence_score + penalty), 2),
-            "creator_evidence_score": evidence_score,
-            "combined_score_before_duplicate_penalty": evidence_score,
-            "duplicate_penalty": penalty,
-            "topic_is_new": not exact_repeat and history_similarity < 0.55,
             "topic_history_similarity": round(history_similarity, 3),
-            "score_formula": "creator_evidence_score with recent-topic penalty",
-            "creator_evidence": evidence,
-            "original_angle": topic,
-            "originality_similarity_max": candidate["max_creator_title_similarity"],
+            "distinct_approved_channels": cluster.get("distinct_approved_channels", 0),
+            "emerging_topic_signal": bool(cluster.get("emerging_topic_signal", False)),
+            "confidence": cluster.get("confidence", "low"),
         })
-    ranked.sort(key=lambda item: (item["score"], item["creator_evidence_score"]), reverse=True)
     status = creator_intelligence.get("status", "unavailable") if isinstance(creator_intelligence, dict) else "unavailable"
-    if not ranked:
+    if not candidates:
         return {
             "selected_topic": "",
-            "topic_selection_rationale": "No usable approved creator evidence was available; no editorial fallback was selected.",
-            "ranked_candidates": [],
+            "topic_selection_rationale": "No usable approved creator topic candidates were available; no fallback was selected.",
+            "candidate_topics": [],
             "avoidance_note": "No candidate is selected without usable approved creator evidence.",
             "creator_research_status": status,
             "creator_evidence_available": False,
             "topic_history_count": sum(bool(item) for item in previous),
-            "score_formula": "creator_evidence_score only",
             "performance_semantics": "creator-relative public view evidence; not search volume or predicted future views",
+            "selection_strategy": "random_from_unique_creator_backed_topics",
+            "selection_pool_size": 0,
         }
-    selected = ranked[0]
-    rationale = (f"Selected '{selected['topic']}' using its curated creator evidence score. "
-                 "Public creator performance is relative historical evidence, not search volume or a forecast.")
+    if not available:
+        return {
+            "selected_topic": "",
+            "topic_selection_rationale": "No unused creator-backed topic candidate remained after exact and similarity checks.",
+            "candidate_topics": [],
+            "avoidance_note": "Repeated or near-duplicate topics are excluded; no unique candidate was available.",
+            "creator_research_status": status,
+            "creator_evidence_available": True,
+            "topic_history_count": sum(bool(item) for item in previous),
+            "performance_semantics": "creator-relative public view evidence; not search volume or predicted future views",
+            "selection_strategy": "random_from_unique_creator_backed_topics",
+            "selection_pool_size": 0,
+        }
+    emerging = [candidate for candidate in available if candidate["emerging_topic_signal"]]
+    selection_pool = emerging or available
+    selected = random.choice(selection_pool)
+    rationale = (
+        f"Randomly selected '{selected['topic']}' from {len(selection_pool)} unused, "
+        "entertaining-first topics grounded in approved creators' Shorts metadata. "
+        "No topic scores or ranking are used; creator patterns are an interest signal, not a forecast."
+    )
     return {
         "selected_topic": selected["topic"],
         "topic_selection_rationale": rationale,
-        "ranked_candidates": ranked[:10],
-        "avoidance_note": "Only creator-backed topics are considered; recent cycle topics receive a score penalty.",
+        "candidate_topics": available,
+        "avoidance_note": "Topics use playful, entertainment-first angles from approved creator-backed categories; exact and near-duplicate used topics are excluded.",
         "creator_research_status": status,
         "creator_evidence_available": True,
         "topic_history_count": sum(bool(item) for item in previous),
-        "score_formula": "creator_evidence_score only, with a recent-topic penalty",
         "performance_semantics": "creator-relative public view evidence; not search volume or predicted future views",
+        "selection_strategy": "random_from_unique_creator_backed_topics",
+        "selection_pool_size": len(selection_pool),
+        "selection_pool": [item["topic"] for item in selection_pool],
+        "audience_interest_basis": "approved creator topic patterns; emerging cross-creator patterns are preferred when available",
     }
-
-def _build_selection_rationale(selected, penalized_topics, top_performer_themes):
-    """Build the overall selection rationale string."""
-    parts = [f"selected: {selected.get('topic', 'unknown')} (score: {selected.get('score', 0)})"]
-    
-    if penalized_topics:
-        parts.append(f"penalized topics (not excluded): {', '.join(penalized_topics[:3])}")
-    
-    if top_performer_themes:
-        theme_list = ", ".join(list(top_performer_themes)[:3])
-        parts.append(f"top-performer themes: {theme_list}")
-    
-    # Add key score contributors
-    score_contributors = []
-    if selected.get("penalty", 0) < -30:
-        score_contributors.append(f"penalty applied: {selected.get('penalty', 0):.0f}")
-    if selected.get("niche_score", 0) >= 25:
-        score_contributors.append("strong niche fit")
-    if selected.get("theme_score", 0) >= 30:
-        score_contributors.append("top-performer theme match")
-    if score_contributors:
-        parts.append("; ".join(score_contributors))
-    return " | ".join(parts)
-
-def _build_avoidance_note(penalized_topics, recent_low):
-    """Build note explaining penalties without hard-excluding topics."""
-    if not penalized_topics:
-        return "no topics with strong performance penalties identified"
-    
-    note_parts = ["topics with performance penalties ("]
-    note_parts.append(", ".join(penalized_topics[:3]))
-    note_parts.append("): penalized based on recent view performance, ")
-    note_parts.append("but not automatically excluded — can still be selected if no better candidate exists")
-    return "".join(note_parts)
 
 def save_production_report(cycle_data):
     """Save a production cycle report to the reports directory."""
