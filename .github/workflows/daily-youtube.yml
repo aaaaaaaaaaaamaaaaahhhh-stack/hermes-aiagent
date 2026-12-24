@@ -288,9 +288,22 @@ jobs:
             dirty_files="$(codespace_ssh_retry \
               "cd /workspace && git status --porcelain -- ${files[*]}")"
             if [[ -n "$dirty_files" ]]; then
-              echo "Refusing to overwrite locally changed daily uploader files:" >&2
+              echo "Backing up and restoring locally changed daily uploader files:" >&2
               printf '%s\n' "$dirty_files" >&2
-              exit 2
+              codespace_ssh_retry "
+                cd /workspace &&
+                backup_root='/workspace/.sync-backup/${GITHUB_SHA}/local-dirty/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}' &&
+                mkdir -p \"\$backup_root\" &&
+                git status --porcelain -- ${files[*]} |
+                  sed 's/^...[[:space:]]//' |
+                  while IFS= read -r file; do
+                    if [ -e \"\$file\" ]; then
+                      mkdir -p \"\$(dirname \"\$backup_root/\$file\")\" &&
+                        cp -a \"\$file\" \"\$backup_root/\$file\";
+                    fi
+                  done &&
+                git checkout -- ${files[*]}
+              "
             fi
           else
             echo "Warning: git is unavailable in /workspace; backing up synced files before replacement."
