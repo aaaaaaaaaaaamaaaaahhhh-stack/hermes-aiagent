@@ -33,7 +33,7 @@ permissions:
 jobs:
   daily-youtube:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 45
     env:
       GH_TOKEN: ${{ secrets.CODESPACES_TOKEN }}
       CODESPACE_NAME: laughing-pancake-4qpq7966qqg7f7v6x
@@ -43,7 +43,7 @@ jobs:
     steps:
       - name: Start or connect to the existing Codespace and run Hermes
         shell: bash
-        timeout-minutes: 235
+        timeout-minutes: 40
         run: |
           set -Eeuo pipefail
           if [[ -z "${GH_TOKEN:-}" ]]; then

@@ -14,13 +14,16 @@ import requests
 
 BASE_URL = "https://apihub.agnes-ai.com"
 MODEL = "agnes-video-2.5-flash"
-POLL_ATTEMPTS = 1000
-POLL_INTERVAL_SECONDS = 50
 MAX_VIDEO_BYTES = 250 * 1024 * 1024
 MAX_REDIRECTS = 5
-SUBMISSION_RETRIES = 1000
+SUBMISSION_RETRIES = 240
 QUEUE_RETRY_INTERVAL_SECONDS = 1
 RETRYABLE_SUBMISSION_STATUSES = {429, 502, 503, 504}
+DOWNLOAD_ATTEMPTS = 2
+DOWNLOAD_RETRY_INTERVAL_SECONDS = 5
+POLL_ATTEMPTS = 36
+POLL_INTERVAL_SECONDS = 50
+MAX_CYCLE_SECONDS = 40 * 60
 
 
 class AgnesGenerationError(RuntimeError):
@@ -48,13 +51,20 @@ def _validate_download_url(url: str) -> None:
         raise AgnesGenerationError("Agnes returned a non-public download host")
 
 
-def _download_response(url: str):
+def _download_response(url: str, deadline: float | None = None):
     current = url
     for _ in range(MAX_REDIRECTS + 1):
         _validate_download_url(current)
         try:
+            remaining = None
+            if deadline is not None:
+                remaining = max(1.0, deadline - time.monotonic())
+                if remaining <= 1.0:
+                    raise AgnesGenerationError("Agnes download exceeded the 40-minute cycle limit")
             response = requests.get(
-                current, stream=True, timeout=(20, 180), allow_redirects=False
+                current, stream=True,
+                timeout=(20, min(180, max(1, int(remaining)))) if remaining is not None else (20, 180),
+                allow_redirects=False
             )
         except requests.RequestException as exc:
             raise AgnesGenerationError(
@@ -91,7 +101,7 @@ def _submission_error(response) -> tuple[str, int | None]:
     return code, status
 
 
-def _submit_video(headers: dict, prompt: str, sleep) -> dict:
+def _submit_video(headers: dict, prompt: str, sleep, deadline: float | None = None) -> dict:
     request = {
         "model": MODEL,
         "prompt": prompt,
@@ -101,10 +111,15 @@ def _submit_video(headers: dict, prompt: str, sleep) -> dict:
         "aspect_ratio": "9:16",
     }
     for attempt in range(SUBMISSION_RETRIES + 1):
+        if deadline is not None and time.monotonic() >= deadline:
+            raise AgnesGenerationError("Agnes submission exceeded the 40-minute cycle limit")
         try:
+            request_timeout = 120
+            if deadline is not None:
+                request_timeout = max(1, min(120, int(deadline - time.monotonic())))
             response = requests.post(
                 f"{BASE_URL}/v1/videos", headers=headers, json=request,
-                timeout=(20, 120),
+                timeout=(20, request_timeout),
             )
             response.raise_for_status()
             submission = response.json()
@@ -117,7 +132,13 @@ def _submit_video(headers: dict, prompt: str, sleep) -> dict:
                     f"code={code or status}; delay={QUEUE_RETRY_INTERVAL_SECONDS}s",
                     flush=True,
                 )
-                sleep(QUEUE_RETRY_INTERVAL_SECONDS)
+                if deadline is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise AgnesGenerationError("Agnes submission exceeded the 40-minute cycle limit")
+                    sleep(min(QUEUE_RETRY_INTERVAL_SECONDS, remaining))
+                else:
+                    sleep(QUEUE_RETRY_INTERVAL_SECONDS)
                 continue
             reason = code or (f"HTTP {status}" if status else type(exc).__name__)
             raise AgnesGenerationError(f"Agnes submission failed: {reason}") from exc
@@ -129,7 +150,13 @@ def _submit_video(headers: dict, prompt: str, sleep) -> dict:
                     f"code=video_queue_full; delay={QUEUE_RETRY_INTERVAL_SECONDS}s",
                     flush=True,
                 )
-                sleep(QUEUE_RETRY_INTERVAL_SECONDS)
+                if deadline is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise AgnesGenerationError("Agnes submission exceeded the 40-minute cycle limit")
+                    sleep(min(QUEUE_RETRY_INTERVAL_SECONDS, remaining))
+                else:
+                    sleep(QUEUE_RETRY_INTERVAL_SECONDS)
                 continue
             raise AgnesGenerationError(
                 f"Agnes submission failed: video_queue_full after {SUBMISSION_RETRIES} retries"
@@ -140,9 +167,9 @@ def _submit_video(headers: dict, prompt: str, sleep) -> dict:
     raise AgnesGenerationError(f"Agnes submission exhausted {SUBMISSION_RETRIES} retries")
 
 
-def _download_video(url: str, output_path: Path) -> None:
+def _download_video(url: str, output_path: Path, deadline: float | None = None) -> None:
     print(f"AGNES_DOWNLOAD_STARTED=destination={output_path}", flush=True)
-    response = _download_response(url)
+    response = _download_response(url, deadline)
     temporary_path: str | None = None
     try:
         content_length = response.headers.get("Content-Length")
@@ -159,8 +186,10 @@ def _download_video(url: str, output_path: Path) -> None:
         )
         size = 0
         last_progress_log = 0
-        with os.fdopen(fd, "stream") as stream:
+        with os.fdopen(fd, "wb") as stream:
             for chunk in response.iter_content(chunk_size=1024 * 1024):
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise AgnesGenerationError("Agnes download exceeded the 40-minute cycle limit")
                 if not chunk:
                     continue
                 size += len(chunk)
@@ -183,7 +212,9 @@ def _download_video(url: str, output_path: Path) -> None:
         temporary_path = None
         print(f"AGNES_DOWNLOAD_COMPLETE={size} bytes; path={output_path}", flush=True)
     except (OSError, ValueError, requests.RequestException) as exc:
-        raise AgnesGenerationError(f"Agnes video download failed: {type(exc).__name__}") from exc
+        detail = str(exc).strip()
+        reason = f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
+        raise AgnesGenerationError(f"Agnes video download failed: {reason}") from exc
     finally:
         response.close()
         if temporary_path:
@@ -194,8 +225,11 @@ def _download_video(url: str, output_path: Path) -> None:
 
 
 def generate_video(prompt: str, output_path: str | Path, *,
-                   api_key: str | None = None, sleep=time.sleep) -> Path:
+                   api_key: str | None = None, sleep=None) -> Path:
     """Generate and download one 12-second 9:16 video, failing for caller fallback."""
+    if sleep is None:
+        sleep = time.sleep
+    deadline = time.monotonic() + MAX_CYCLE_SECONDS
     prompt = str(prompt or "").strip()
     if not prompt:
         raise AgnesGenerationError("Agnes prompt is empty")
@@ -208,7 +242,7 @@ def generate_video(prompt: str, output_path: str | Path, *,
         f"AGNES_SUBMISSION_STARTED=model={MODEL}; duration=12s; size=720P; aspect_ratio=9:16",
         flush=True,
     )
-    submission = _submit_video(headers, prompt, sleep)
+    submission = _submit_video(headers, prompt, sleep, deadline)
     video_id = submission.get("video_id") or submission.get("id")
     if not isinstance(video_id, str) or not video_id.strip():
         raise AgnesGenerationError("Agnes submission returned no video ID")
@@ -216,14 +250,20 @@ def generate_video(prompt: str, output_path: str | Path, *,
 
     result: dict | None = None
     for attempt in range(POLL_ATTEMPTS):
+        if time.monotonic() >= deadline:
+            raise AgnesGenerationError("Agnes polling exceeded the 40-minute cycle limit")
         if attempt:
-            sleep(POLL_INTERVAL_SECONDS)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise AgnesGenerationError("Agnes polling exceeded the 40-minute cycle limit")
+            sleep(min(POLL_INTERVAL_SECONDS, remaining))
         try:
+            status_timeout = max(1, min(60, int(deadline - time.monotonic())))
             status_response = requests.get(
                 f"{BASE_URL}/agnesapi",
                 headers=headers,
                 params={"video_id": video_id, "model_name": MODEL},
-                timeout=(20, 60),
+                timeout=(20, status_timeout),
             )
             status_response.raise_for_status()
             data = status_response.json()
@@ -264,8 +304,25 @@ def generate_video(prompt: str, output_path: str | Path, *,
         raise AgnesGenerationError("Agnes completion response contained no video URL")
     output_path = Path(output_path).resolve()
     print("AGNES_GENERATION_COMPLETE=true; beginning video download", flush=True)
-    try:
-        _download_video(video_url, output_path)
-    except AgnesGenerationError:
-        raise
+    download_error: AgnesGenerationError | None = None
+    for attempt in range(DOWNLOAD_ATTEMPTS):
+        if time.monotonic() >= deadline:
+            raise AgnesGenerationError("Agnes download exceeded the 40-minute cycle limit")
+        try:
+            _download_video(video_url, output_path, deadline)
+            download_error = None
+            break
+        except AgnesGenerationError as exc:
+            download_error = exc
+            if attempt + 1 < DOWNLOAD_ATTEMPTS:
+                detail = str(exc).strip()
+                print(
+                    f"AGNES_DOWNLOAD_RETRY={attempt + 1}/{DOWNLOAD_ATTEMPTS}; "
+                    f"reason={detail or type(exc).__name__}; "
+                    f"delay={DOWNLOAD_RETRY_INTERVAL_SECONDS}s",
+                    flush=True,
+                )
+                sleep(DOWNLOAD_RETRY_INTERVAL_SECONDS)
+    if download_error is not None:
+        raise download_error
     return output_path
