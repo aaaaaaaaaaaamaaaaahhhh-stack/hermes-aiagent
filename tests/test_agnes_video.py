@@ -58,6 +58,28 @@ class AgnesVideoClientTests(unittest.TestCase):
             self.assertEqual(get.call_args_list[0].kwargs["params"]["video_id"], "video-123")
             self.assertTrue(download.closed)
 
+    def test_retries_transient_download_http_error(self):
+        submission = FakeResponse(payload={"video_id": "video-123"})
+        status = FakeResponse(payload={
+            "status": "completed", "video_url": "https://cdn.example/video.mp4",
+        })
+        transient = FakeResponse(status_code=503)
+        download = FakeResponse(content=b"generated video", headers={"Content-Length": "15"})
+        with tempfile.TemporaryDirectory() as temp, \
+             patch.dict(os.environ, {"AGNES_API_KEY": "test-key"}), \
+             patch.object(agnes_video.requests, "post", return_value=submission), \
+             patch.object(agnes_video.requests, "get", side_effect=[status, transient, download]) as get, \
+             patch.object(agnes_video, "_validate_download_url"), \
+             patch.object(agnes_video.time, "sleep") as sleep:
+            output = agnes_video.generate_video(
+                 "A cinematic everyday social moment", Path(temp) / "agnes.mp4",
+                 sleep=sleep,
+            )
+
+            self.assertEqual(output.read_bytes(), b"generated video")
+            self.assertEqual(get.call_count, 3)
+            sleep.assert_called_once_with(agnes_video.DOWNLOAD_RETRY_INTERVAL_SECONDS)
+
     def test_missing_key_fails_without_calling_agnes(self):
         with patch.dict(os.environ, {}, clear=True), \
              patch.object(agnes_video.requests, "post") as post:

@@ -21,6 +21,8 @@ MAX_REDIRECTS = 5
 SUBMISSION_RETRIES = 1000
 QUEUE_RETRY_INTERVAL_SECONDS = 1
 RETRYABLE_SUBMISSION_STATUSES = {429, 502, 503, 504}
+DOWNLOAD_RETRIES = 3
+DOWNLOAD_RETRY_INTERVAL_SECONDS = 2
 
 
 class AgnesGenerationError(RuntimeError):
@@ -159,7 +161,7 @@ def _download_video(url: str, output_path: Path) -> None:
         )
         size = 0
         last_progress_log = 0
-        with os.fdopen(fd, "stream") as stream:
+        with os.fdopen(fd, "wb") as stream:
             for chunk in response.iter_content(chunk_size=1024 * 1024):
                 if not chunk:
                     continue
@@ -264,8 +266,27 @@ def generate_video(prompt: str, output_path: str | Path, *,
         raise AgnesGenerationError("Agnes completion response contained no video URL")
     output_path = Path(output_path).resolve()
     print("AGNES_GENERATION_COMPLETE=true; beginning video download", flush=True)
-    try:
-        _download_video(video_url, output_path)
-    except AgnesGenerationError:
-        raise
+    for attempt in range(DOWNLOAD_RETRIES + 1):
+        try:
+            _download_video(video_url, output_path)
+            break
+        except AgnesGenerationError as exc:
+            retryable = (
+                "download request failed" in str(exc)
+                or "download returned HTTP 502" in str(exc)
+                or "download returned HTTP 503" in str(exc)
+                or "download returned HTTP 504" in str(exc)
+                or "download failed: ChunkedEncodingError" in str(exc)
+                or "download failed: ConnectionError" in str(exc)
+                or "download failed: Timeout" in str(exc)
+            )
+            if retryable and attempt < DOWNLOAD_RETRIES:
+                print(
+                    f"AGNES_DOWNLOAD_RETRY={attempt + 1}/{DOWNLOAD_RETRIES}; "
+                    f"delay={DOWNLOAD_RETRY_INTERVAL_SECONDS}s",
+                    flush=True,
+                )
+                sleep(DOWNLOAD_RETRY_INTERVAL_SECONDS)
+                continue
+            raise
     return output_path
