@@ -2,8 +2,7 @@ name: Daily YouTube automation
 
 on:
   schedule:
-    # Run once daily at 04:00 UK local time (03:00 UTC in BST, 04:00 UTC in GMT).
-    - cron: "0 3 * * *"
+    # GitHub Actions cron is UTC; this runs once daily at 04:00 UTC.
     - cron: "0 4 * * *"
   workflow_dispatch:
     inputs:
