@@ -32,6 +32,59 @@ class FakeResponse:
 
 
 class AgnesVideoClientTests(unittest.TestCase):
+    def test_download_exposes_underlying_exception_detail(self):
+        class BrokenResponse(FakeResponse):
+            def iter_content(self, chunk_size):
+                raise ValueError("download stream decoding failed")
+
+        download = BrokenResponse(headers={"Content-Length": "15"})
+        with tempfile.TemporaryDirectory() as temp, \
+             patch.object(agnes_video, "_download_response", return_value=download):
+            with self.assertRaisesRegex(
+                agnes_video.AgnesGenerationError,
+                "ValueError: download stream decoding failed",
+            ):
+                agnes_video._download_video(
+                    "https://cdn.example/video.mp4",
+                    Path(temp) / "agnes.mp4",
+                )
+
+    def test_download_writes_binary_output_without_value_error(self):
+        download = FakeResponse(content=b"generated video", headers={"Content-Length": "15"})
+        with tempfile.TemporaryDirectory() as temp, \
+             patch.object(agnes_video, "_download_response", return_value=download):
+            output = Path(temp) / "agnes.mp4"
+            agnes_video._download_video(
+                "https://cdn.example/video.mp4",
+                output,
+            )
+            self.assertEqual(output.read_bytes(), b"generated video")
+            self.assertTrue(download.closed)
+
+    def test_download_failure_retries_once(self):
+        submission = FakeResponse(payload={"video_id": "video-123"})
+        status = FakeResponse(payload={
+            "status": "completed", "video_url": "https://cdn.example/video.mp4",
+        })
+        download = FakeResponse(content=b"generated video", headers={"Content-Length": "15"})
+        with tempfile.TemporaryDirectory() as temp, \
+             patch.dict(os.environ, {"AGNES_API_KEY": "test-key"}), \
+             patch.object(agnes_video.requests, "post", return_value=submission) as post, \
+             patch.object(agnes_video.requests, "get", side_effect=[status, download]) as get, \
+             patch.object(agnes_video, "_validate_download_url"), \
+             patch.object(agnes_video, "_download_video", side_effect=[
+                 agnes_video.AgnesGenerationError("temporary download failure"),
+                 None,
+             ]) as download_video, \
+             patch.object(agnes_video.time, "sleep"):
+            output = agnes_video.generate_video(
+                "A cinematic everyday social moment", Path(temp) / "agnes.mp4"
+            )
+            self.assertEqual(download_video.call_count, 2)
+            self.assertEqual(post.call_count, 1)
+            self.assertEqual(get.call_count, 1)
+            self.assertEqual(output.name, "agnes.mp4")
+
     def test_submits_portrait_video_polls_and_downloads_completion(self):
         submission = FakeResponse(payload={"video_id": "video-123"})
         status = FakeResponse(payload={

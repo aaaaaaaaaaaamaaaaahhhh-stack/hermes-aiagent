@@ -31,7 +31,7 @@ def run_cycle():
     try:
         # Run the agent
         cmd = ["python3", str(BASE / "continuous_agent.py")]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=2400)
         
         if result.returncode != 0:
             detail = safe_text((result.stderr or result.stdout).strip(), 1200)

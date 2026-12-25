@@ -121,6 +121,7 @@ def main():
     prod_result = subprocess.run(
         [str(HERMES_PYTHON), str(BASE / "orchestrator.py"), "--fill-buffer"],
         cwd=str(BASE), capture_output=True, text=True,
+        timeout=2400,
     )
     if prod_result.returncode == 0:
         log("BUFFER_FILL_COMPLETE=orchestrator reported successful completion.")
