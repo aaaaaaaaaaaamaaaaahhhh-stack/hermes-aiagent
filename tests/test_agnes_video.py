@@ -174,8 +174,22 @@ class AgnesProductionFallbackTests(unittest.TestCase):
             self.assertIn("12-second", prompt_request)
             self.assertIn("original hip-hop beat", prompt_request)
             saved_prompt = (cycle / "agnes_video_prompt.txt").read_text(encoding="utf-8")
-            self.assertIn("Two adult animated rappers face each other", saved_prompt)
+            self.assertIn("Two adult animated rappers are longtime teammates", saved_prompt)
+            self.assertIn("line 2 handed to the right rapper", saved_prompt)
+            self.assertIn("line 4 shared by both", saved_prompt)
+            self.assertIn("shared journey", saved_prompt)
+            self.assertIn("laid-back half-time", saved_prompt)
             self.assertIn("Spotlight steals your scene", saved_prompt)
+
+    def test_agent_tool_contract_requires_a_team_rap_duet(self):
+        import agent_runtime
+
+        tool = next(
+            item["function"] for item in agent_runtime.TOOLS
+            if item.get("function", {}).get("name") == "agnes_video_generator"
+        )
+        self.assertIn("coordinated rap duet", tool["description"])
+        self.assertIn("distinct voices", tool["description"])
 
     def test_agnes_failure_stops_without_pexels_or_storyboard_fallback(self):
         import orchestrator

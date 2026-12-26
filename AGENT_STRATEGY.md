@@ -54,6 +54,18 @@ Reject:
 
 The opening visual must support the spoken hook.
 
+### Agnes rap Shorts
+
+The current Agnes format is a 12-second four-line rap duet, not the longer narration
+format above. Treat both animated rappers as one team with a shared origin-to-payoff
+story: early grind or setbacks, effort together, momentum, then an earned win.
+Give each performer substantial vocal time; a silent second rapper is not acceptable.
+Write the lines for a clear handoff between voices and a united final payoff. Vary
+cadence intentionally across bars (for example: steady punch, laid-back half-time,
+quick syncopated burst, team finish), with breath space and beat changes so delivery
+does not feel flat. Keep lyrics original, clear, entertaining, and within the strict
+four-line/word-count limits enforced by production.
+
 ## 5. DEDUPLICATION
 
 Apply the existing exact-topic and concept-similarity ranking penalties using

@@ -264,7 +264,7 @@ TOOLS = [
     {"type": "function", "function": {"name": "web_open", "description": "Open a public HTTP(S) page and extract readable text.",
      "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}}},
     {"type": "function", "function": {"name": "agnes_video_generator",
-     "description": "Generate the complete 12-second vertical Agnes AI rap music video from the supplied detailed prompt. Include the exact original lyrics performed by the lead character and an original instrumental beat in the native audio; do not add narration, captions, or on-screen text.",
+     "description": "Generate the complete 12-second vertical Agnes AI rap music video from the supplied detailed prompt. Both adult characters are teammates who share the exact original lyrics as a coordinated rap duet, with distinct voices and contrasting cadences, over an original instrumental beat in the native audio; do not add narration, captions, or on-screen text.",
      "parameters": {"type": "object", "properties": {
          "prompt": {"type": "string", "description": "The complete Agnes rap music-video prompt, including the exact short lyrics, recurring stage scene, character actions, and original beat instructions."},
          "output_path": {"type": "string", "description": "Destination MP4 path inside growth_workspace/cycles."}},

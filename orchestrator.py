@@ -847,8 +847,12 @@ RAP LYRIC LENGTH CORRECTION — attempt {attempt + 1} of 2
 Rewrite the original rap lyrics at exactly {script_path}. Output exactly four lyric lines, with
 8–10 spoken words on each line and no more than {MAX_RAP_WORDS} words total. Keep the selected hook
 as the exact first line: {selected_hook} Make the lyrics playful, rhythmic, and entertaining rather
-than explanatory. Do not add a title, stage directions, extra lines, facts, or spoken intro/outro.
-Do not modify any other artifact. The current file has {len(lines)} lines and {word_count} words.
+than explanatory. Give the four lines a shared-team journey arc: early grind, shared effort,
+momentum, earned win. Write the lines so rapper one can open, rapper two can answer with a substantial
+bar, rapper one can switch flow, and both can land the final payoff together. Plan clear contrasting
+cadences (steady, half-time, quick syncopated, united finish). Do not add a title, stage directions,
+extra lines, facts, or spoken intro/outro. Do not modify any other artifact. The current file has
+{len(lines)} lines and {word_count} words.
 """
         if _run_cycle_stage(f"rap_lyrics_correction_{attempt + 1}", rewrite_prompt,
                             [script_path]) is None:
@@ -1028,14 +1032,14 @@ Output only spoken narration in the script file; do not modify any other cycle f
 def _fallback_agnes_prompt(selected_topic, selected_hook, script):
     """Create a compact fixed-stage Agnes rap prompt if prompt generation fails."""
     lyrics = "\n".join(line.strip() for line in str(script).splitlines() if line.strip())
-    return f"""FORMAT: Exactly 12 seconds, vertical 9:16, 720p, polished stylized 3D animation. A single rap performance; no intro, outro, montage, or scene change.
+    return f"""FORMAT: Exactly 12 seconds, vertical 9:16, 720p, polished stylized 3D animation. One coordinated two-person rap performance; no intro, outro, montage, or scene change.
 STYLE: Premium expressive 3D animation, punchy music-video energy, readable faces and gestures, bold charcoal, indigo, magenta, and cyan lighting.
-RECURRING STAGE AND CHARACTERS: Reuse the same recognizable small performance stage in every video: dark charcoal floor, indigo backdrop, one warm overhead spotlight, magenta/cyan side lights, subtle crowd silhouettes, and two standing microphones. Two adult animated rappers face each other across the stage. The lead rapper is on the left and performs; the second rapper stays on the right, listening and reacting silently. Keep the stage layout, lighting, and camera geography consistent throughout.
-12-SECOND PERFORMANCE: Start the beat and lead vocal immediately. The lead delivers these four lyric lines exactly, in order, with clear rhythmic timing and natural lip sync. Use varied cadence: quick, tightly articulated bursts followed by half-time pockets and accented pauses; do not make every bar the same pace. Do not add words, ad-libs, dialogue, or repeat a line:
+RECURRING STAGE AND CHARACTERS: Reuse the same recognizable small performance stage in every video: dark charcoal floor, indigo backdrop, one warm overhead spotlight, magenta/cyan side lights, subtle crowd silhouettes, and two standing microphones. Two adult animated rappers are longtime teammates who built their craft together, faced early setbacks, kept practicing, and earned this moment side by side. They face each other across the stage, trading confident, supportive energy. Keep the stage layout, lighting, and camera geography consistent throughout.
+12-SECOND PERFORMANCE: Start the beat and vocals immediately. Perform the four supplied lyric lines exactly and in order with clear lip sync: line 1 by the left rapper; line 2 handed to the right rapper in a distinct voice; line 3 by the left rapper with a quick-flow burst; line 4 shared by both as a confident team finish, tightly together or in brief call-and-response using only the supplied words. Both rappers must audibly rap; neither is a silent spectator. Let the lyrics evoke their shared journey from early grind and setbacks to this earned stage moment. Give each line a distinct pocket: steady and punchy, laid-back half-time, quick syncopated double-time, then a strong united finish. Use a short breath/pause between selected bars; avoid a flat, same-speed delivery throughout. Do not add words, ad-libs, dialogue, or repeat a line:
 {lyrics}
-The second rapper reacts with expressive nods and gestures but does not speak. Finish the last lyric by 11.5 seconds and let the beat land before the 12-second end. Topic inspiration only: {selected_topic}. Do not turn the lyrics into an explanation or lesson.
-AUDIO: Include a punchy, original hip-hop beat in the generated video's native audio: deep kick, crisp snare/clap, lively syncopated hi-hats and percussion, and a rounded bassline. Give it a strong groove, varied accents, a brief half-time pocket, quick double-time bursts, and small drum fills between bars. Keep the rap clear above the beat. Use no recognizable existing song, sample, melody, artist imitation, or copyrighted lyrics.
-CAMERA AND LIGHT: Keep both rappers facing each other in the same stage geography; use lively but smooth medium two-shots and close framing without cuts away from the stage. Maintain vertical safe-area composition with clear stage lighting.
+Both voices should sound like skilled, charismatic rappers with crisp diction, pocket control, internal rhyme, confident breath support, and complementary tone—not a monotone read or an imitation of a real artist. Finish the last lyric by 11.5 seconds and let the beat land before the 12-second end. Topic inspiration only: {selected_topic}. Do not turn the lyrics into an explanation or lesson.
+AUDIO: Include a punchy, original hip-hop beat in the generated video's native audio: deep kick, crisp snare/clap, lively syncopated hi-hats and percussion, and a rounded bassline. Give it a strong groove with a clear energy arc: steady opening, brief half-time pocket, quick double-time burst, then a dynamic team finish. Add short fills and tasteful beat-space between bars. Balance both rap voices clearly above the beat. Use no recognizable existing song, sample, melody, artist imitation, or copyrighted lyrics.
+CAMERA AND LIGHT: Keep both rappers active in the same stage geography; alternate close framing as vocal handoffs occur, then bring them together in a final two-shot. Use lively but smooth camera movement without cuts away from the stage. Maintain vertical safe-area composition with clear stage lighting.
 EXCLUSIONS: No captions, text, logos, watermarks, external narration, stock footage, Pexels, or added music track. The supplied four lines are the only words spoken or sung."""
 
 
@@ -1063,20 +1067,29 @@ Write a structured prompt with exactly these sections: FORMAT, STYLE, RECURRING 
 CHARACTERS, 12-SECOND PERFORMANCE, CAMERA AND LIGHT, AUDIO, EXCLUSIONS. It must demand an exactly
 12-second, 720p, vertical 9:16 animated music video. Every video uses the same recognizable stage:
 dark charcoal floor, indigo backdrop, warm overhead spotlight, magenta/cyan side lights, subtle
-crowd silhouettes, and two standing microphones. Two adult rappers face each other across the stage;
-the left-side lead performs the supplied four lines while the right-side rapper silently reacts.
-Keep stage layout, lighting, character positions, and camera geography consistent.
+crowd silhouettes, and two standing microphones. The two adult rappers are teammates with a shared
+journey: early grind and setbacks, practice, then earning the stage together. Both actively rap the
+exact supplied lines with distinct, complementary voices; neither is a silent reactor. Assign line 1
+to the left rapper, line 2 to the right rapper, line 3 back to the left rapper, and line 4 to both as
+a tight team finish or word-limited call-and-response using only the supplied lyric words. Keep
+stage layout, lighting, character positions, and camera geography consistent.
 
-The lead starts rapping immediately over a punchy original hip-hop beat. Fit the exact four lyric lines
-(8–10 spoken words per line, 32–40 total) into the 12 seconds, with clear rhythmic delivery and matching lip sync. Vary the flow between quick double-time bursts, half-time pockets, and accented pauses; do not rap every bar at one flat pace. Complete the lyrics by
-11.5 seconds and leave only a brief beat finish. Do not add a spoken intro, outro, ad-libs, repeated
-lyrics, or extra dialogue. The second rapper never speaks. Create an original beat only; no known
-song, sample, melody, artist imitation, or copyrighted lyrics. Use a strong kick and snare/clap,
-syncopated hi-hats, rounded bass, dynamic accents, and short fills. No post-clip voice-over, Pexels,
-stock footage, or separate sound track.
+Both rappers start immediately over a punchy original hip-hop beat. Fit the exact four lyric lines
+(8–10 spoken words per line, 32–40 total) into the 12 seconds with clear rhythmic delivery and
+matching lip sync. Shape the lines as a shared rise from the grind to an earned win. Give each bar
+its own pocket: steady and punchy, laid-back half-time, quick syncopated double-time, then a strong
+united finish. Add brief breath spaces and dynamic accents; don't make every bar the same pace.
+Make both performers sound technically skilled, charismatic, and locked to the groove, with crisp
+diction and complementary vocal tone; no monotone delivery or real-artist imitation. Complete the
+lyrics by 11.5 seconds and leave only a brief beat finish. Do not add a spoken intro, outro, ad-libs,
+repeated lyrics, or extra dialogue. Create an original beat only; no known song, sample, melody,
+artist imitation, or copyrighted lyrics. Use a strong kick and snare/clap, syncopated hi-hats,
+rounded bass, dynamic accents, and short fills. No post-clip voice-over, Pexels, stock footage, or
+separate sound track.
 
-Use polished stylized 3D characters, lively stage performance, expressive reactions, and smooth
-camera movement while remaining on the same stage. No captions, text, logos, or watermarks.
+Use polished stylized 3D characters, lively team performance, expressive gestures that follow vocal
+handoffs, and smooth camera movement while remaining on the same stage. No captions, text, logos, or
+watermarks.
 Return only the finished prompt, under 350 words. Save it at exactly {prompt_path}; do not edit the
 manifest or generate video in this prompt stage. End with AGNES_PROMPT_FILE={prompt_path}.
 """
@@ -1130,10 +1143,12 @@ Use the preceding structured prompt unchanged:
 
 Invoke the agnes_video_generator tool exactly once with that complete prompt unchanged and
 output_path exactly {generated_video_path}. The result is the entire finished video: exactly 12
-seconds, vertical 9:16, with the lead rapper performing the supplied lyrics and an original beat in
-the native audio. Do not add post-clip narration, stock footage, a separate soundtrack, captions, or
-on-screen text. Do not call another video service, generate or edit a substitute clip, or modify any
-other cycle files. Wait for the tool result and report its video_path. End with
+seconds, vertical 9:16, with both teammate rappers performing the supplied lyrics as a coordinated
+duet and an original beat in the native audio. Ensure rapper two has a memorable, substantial verse
+moment, use varied cadence pockets and energy changes, and end with a united team payoff. Do not add
+post-clip narration, stock footage, a separate soundtrack, captions, or on-screen text. Do not call
+another video service, generate or edit a substitute clip, or modify any other cycle files. Wait
+for the tool result and report its video_path. End with
 AGNES_VIDEO_FILE={generated_video_path}.
 """
         result = run_hermes(generation_request, required_tool="agnes_video_generator")
@@ -1679,7 +1694,7 @@ GLOBAL EDITORIAL RULES:
 - Make every Short an entertainment-first original rap/music video inspired by the selected topic, not an information-focused explanation or lesson.
 - Every video uses Agnes AI only: no Pexels, stock footage, external clips, TTS narration, post-clip narration, or separate music mix. The generated clip and its native rap/beat audio are the complete video.
 - Keep the final video at exactly 12 seconds or shorter. Write exactly four lyric lines with 8–10 spoken words per line (32–40 words total); use varied fast bursts and half-time pockets; no spoken intro, outro, ad-libs, repeated lines, or extra dialogue.
-- Use one recurring stage: dark charcoal floor, indigo backdrop, warm overhead spotlight, magenta/cyan side lights, subtle crowd silhouettes, and two standing microphones. Two adult rappers face each other; the left-side lead performs, and the right-side rapper reacts silently.
+- Use one recurring stage: dark charcoal floor, indigo backdrop, warm overhead spotlight, magenta/cyan side lights, subtle crowd silhouettes, and two standing microphones. Two adult rappers face each other as teammates; both contribute substantial vocals with distinct voices and contrasting flows.
 - Start the lead rap and original beat immediately. Use a punchy kick/snare groove, syncopated percussion, rounded bass, dynamic accents, and changing cadence; lyrics should be playful, memorable, rhythmic, and entertaining, not explanatory.
 - The Agnes prompt must be saved for every video and require an original instrumental beat, exact lyric delivery, clear lip sync, and no text/captions. Do not imitate artists or use existing songs, samples, melodies, or lyrics.
 - Do not run AI QC, content audits, hook audits, post-render reviews, approval scores, or audio validation.
@@ -1740,14 +1755,22 @@ End your response with STRATEGY_FILE={strategy_path}.
         log(f"STAGE_FAILED=scriptwriting; canonical manifest was invalid before script stage: {exc}")
         return False
     script_prompt = common + f"""
-STAGE 3 — FOUR-LINE RAP LYRIC WRITING
+STAGE 3 — FOUR-LINE TEAM RAP LYRIC WRITING
 Read {research_path} and {strategy_path}. Write the complete original rap lyrics to exactly:
 {script_path}
 Output exactly four lyric lines, with 8–10 spoken words on each line and 32–40 words total. The
 first line must be the exact selected_hook from {strategy_path}: {selected_hook}
-Make it catchy, playful, rhythmic, and performable in 12 seconds. Vary the cadence with quick bursts,
-half-time pockets, and accented pauses over an energetic groove. The selected topic is
-creative inspiration only; do not explain it, give advice, list facts, or sound like narration.
+Write a miniature story of two teammates' shared journey: humble beginnings or early setbacks,
+putting in work together, and reaching a meaningful win or stage moment as a team. Keep it grounded
+in the selected topic's playful world, not a generic success slogan. Plan the four lines for duet
+delivery: line 1 is the selected hook for rapper one; line 2 gives rapper two a memorable answer or
+perspective; line 3 moves the story forward with rapper one's quick-flow turn; line 4 lands as a
+united team payoff with a natural rhyme or call-and-response possibility. Both rappers must have a
+substantial vocal contribution in the finished short; never leave rapper two silent. Make every line
+catchy, tightly rhymed, rhythmic, and performable in 12 seconds. Design contrasting cadence pockets
+for steady punch, laid-back half-time, quick syncopated bursts, and a confident team finish.
+The selected topic is creative inspiration only; do not explain it, give advice, list facts, or
+sound like narration.
 Write original lyrics only, without stage directions, titles, ad-libs, intro/outro, or a repeated
 chorus. Do not imitate a known artist or reuse existing lyrics. Do not edit {manifest_path} or any
 other cycle file. Do not generate audio, download footage, render, or create titles in this stage.
