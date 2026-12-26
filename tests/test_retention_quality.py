@@ -10,6 +10,7 @@ from unittest.mock import patch
 import publish_youtube
 import retention_quality_gate as qc
 import topic_selector
+from publishing_metadata import CORE_DESCRIPTION_HASHTAGS
 from production.video_editor import build_caption_filter
 
 
@@ -90,8 +91,12 @@ class RetentionQualityGateTests(unittest.TestCase):
             },
             "clips": clips, "output": str(final), "artifact_sha256": hashlib.sha256(final.read_bytes()).hexdigest(),
             "publishing_metadata": {
-                "title": "Why Small Talk Can Feel Like a Test",
-                "description": "Small talk can feel awkward, but one small shift may make it easier. Try staying engaged while softening your stance. #psychology #socialskills #shorts",
+                "title": "Why Small Talk Can Feel Like a Test #shorts #psychology",
+                "description": (
+                    "Small talk can feel awkward, but one small shift may make it easier. "
+                    "Try staying engaged while softening your stance. "
+                    + " ".join(CORE_DESCRIPTION_HASHTAGS)
+                ),
                 "tags": ["psychology", "small talk", "social skills", "conversation", "human behavior"],
             },
         }

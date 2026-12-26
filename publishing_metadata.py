@@ -4,6 +4,19 @@ from __future__ import annotations
 import math
 import re
 
+MIN_DESCRIPTION_HASHTAGS = 20
+MAX_DESCRIPTION_HASHTAGS = 60
+MIN_TITLE_HASHTAGS = 2
+MAX_TITLE_HASHTAGS = 5
+
+CORE_DESCRIPTION_HASHTAGS = (
+    "#shorts", "#psychology", "#psychologyfacts", "#socialpsychology",
+    "#socialskills", "#humanbehavior", "#communication", "#relationships",
+    "#selfimprovement", "#personalgrowth", "#mindset", "#emotionalintelligence",
+    "#bodylanguage", "#confidence", "#socialbehavior", "#lifeadvice",
+    "#motivation", "#rap", "#hiphop", "#music",
+)
+
 
 def _is_finite_number(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -25,6 +38,58 @@ def _titles(values):
     return result
 
 
+def ensure_description_hashtags(description, tags=()):
+    """Keep 20-60 unique, niche-relevant hashtags in the description."""
+    description = str(description or "").strip()
+    matches = re.findall(r"(?<!\w)#[\w]+", description)
+    hashtags = []
+    seen = set()
+    for hashtag in matches:
+        if hashtag.casefold() not in seen:
+            hashtags.append(hashtag)
+            seen.add(hashtag.casefold())
+
+    for value in [*(tags if isinstance(tags, list) else []), *CORE_DESCRIPTION_HASHTAGS]:
+        hashtag = "#" + re.sub(r"[^A-Za-z0-9_]", "", str(value).replace("#", "").replace(" ", ""))
+        if hashtag != "#" and hashtag.casefold() not in seen:
+            hashtags.append(hashtag)
+            seen.add(hashtag.casefold())
+        if len(hashtags) >= MIN_DESCRIPTION_HASHTAGS:
+            break
+    hashtags = hashtags[:MAX_DESCRIPTION_HASHTAGS]
+    prose = re.sub(r"(?<!\w)#[\w]+", "", description)
+    prose = re.sub(r"\s+", " ", prose).strip()
+    return (prose + " " + " ".join(hashtags)).strip()
+
+
+def ensure_title_hashtags(title):
+    """Add niche defaults as needed while keeping a title within YouTube's limit."""
+    title = str(title or "").strip()
+    original_hashtags = re.findall(r"(?<!\w)#[\w]+", title)
+    hashtags = []
+    seen = set()
+    for hashtag in original_hashtags:
+        if hashtag.casefold() not in seen:
+            hashtags.append(hashtag)
+            seen.add(hashtag.casefold())
+        if len(hashtags) == MAX_TITLE_HASHTAGS:
+            break
+    for hashtag in ("#shorts", "#psychology", "#socialskills"):
+        if hashtag.casefold() not in seen:
+            hashtags.append(hashtag)
+            seen.add(hashtag.casefold())
+        if len(hashtags) >= MIN_TITLE_HASHTAGS:
+            break
+
+    prose = re.sub(r"(?<!\w)#[\w]+", "", title)
+    prose = re.sub(r"\s+", " ", prose).strip()
+    while len(" ".join(hashtags)) + 1 > 100 and len(hashtags) > MIN_TITLE_HASHTAGS:
+        hashtags.pop()
+    max_prose_length = max(0, 100 - len(" ".join(hashtags)) - 1)
+    prose = prose[:max_prose_length].rstrip()
+    return (prose + " " + " ".join(hashtags)).strip()
+
+
 def metadata_defects(metadata):
     """Return all defects in the required title-selection and SEO contract."""
     if not isinstance(metadata, dict):
@@ -36,6 +101,11 @@ def metadata_defects(metadata):
         defects.append("title is required")
     elif len(title) > 100:
         defects.append("title must be at most 100 characters")
+    title_hashtags = re.findall(r"(?<!\w)#[\w]+", title)
+    if not MIN_TITLE_HASHTAGS <= len(title_hashtags) <= MAX_TITLE_HASHTAGS:
+        defects.append("title must contain 2-5 relevant hashtags")
+    elif len({item.casefold() for item in title_hashtags}) != len(title_hashtags):
+        defects.append("title hashtags must be unique")
 
     candidates = _titles(metadata.get("title_candidates"))
     if len(candidates) != 10 or len({item.casefold() for item in candidates}) != 10:
@@ -75,8 +145,10 @@ def metadata_defects(metadata):
 
     description = str(metadata.get("description") or "").strip()
     hashtags = re.findall(r"(?<!\w)#[\w]+", description)
-    if len(hashtags) != 3 or len({item.casefold() for item in hashtags}) != 3:
-        defects.append("description must contain exactly 3 unique hashtags")
+    if not MIN_DESCRIPTION_HASHTAGS <= len(hashtags) <= MAX_DESCRIPTION_HASHTAGS:
+        defects.append("description must contain 20-60 relevant hashtags")
+    elif len({item.casefold() for item in hashtags}) != len(hashtags):
+        defects.append("description hashtags must be unique")
     prose = re.sub(r"(?<!\w)#[\w]+", "", description).strip()
     sentences = [part for part in re.split(r"(?<=[.!?])\s+", prose) if part.strip()]
     if not 2 <= len(sentences) <= 4:

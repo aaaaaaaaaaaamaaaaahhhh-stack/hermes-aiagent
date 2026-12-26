@@ -14,6 +14,12 @@ from pathlib import Path
 from typing import Callable
 
 from production.media_validation import validate_media
+from publishing_metadata import (
+    MAX_DESCRIPTION_HASHTAGS,
+    MAX_TITLE_HASHTAGS,
+    MIN_DESCRIPTION_HASHTAGS,
+    MIN_TITLE_HASHTAGS,
+)
 
 BASE = Path(__file__).resolve().parent
 CYCLES = (BASE / "growth_workspace" / "cycles").resolve()
@@ -46,6 +52,11 @@ def _metadata_check(metadata: dict) -> list[str]:
     tags = metadata.get("tags")
     if not title or len(title) > 100:
         errors.append("metadata title is empty or exceeds 100 characters")
+    title_hashtags = re.findall(r"(?<!\w)#[\w]+", title)
+    if not MIN_TITLE_HASHTAGS <= len(title_hashtags) <= MAX_TITLE_HASHTAGS:
+        errors.append("metadata title must contain 2-5 relevant hashtags")
+    elif len({item.casefold() for item in title_hashtags}) != len(title_hashtags):
+        errors.append("metadata title hashtags contain duplicates")
     if not description:
         errors.append("metadata description is empty")
         return errors
@@ -53,8 +64,10 @@ def _metadata_check(metadata: dict) -> list[str]:
     hashtags = re.findall(r"(?<!\w)#\w+", description)
     if not 2 <= len(_sentences(body)) <= 4:
         errors.append("description must contain 2-4 concise sentences")
-    if len(hashtags) != 3:
-        errors.append("description must end with exactly 3 relevant hashtags")
+    if not MIN_DESCRIPTION_HASHTAGS <= len(hashtags) <= MAX_DESCRIPTION_HASHTAGS:
+        errors.append("description must contain 20-60 relevant hashtags")
+    elif len({item.casefold() for item in hashtags}) != len(hashtags):
+        errors.append("description hashtags contain duplicates")
     if not isinstance(tags, list) or len(tags) != 5:
         errors.append("metadata must contain exactly 5 relevant tags")
     elif len({str(tag).casefold() for tag in tags}) != len(tags):

@@ -7,6 +7,7 @@ from unittest.mock import patch
 import seo_optimizer
 import agent_runtime
 import orchestrator
+from publishing_metadata import CORE_DESCRIPTION_HASHTAGS
 from topic_selector import select_topic
 from research import daily_trend_manager as trends
 from audio.audio_director import choose_music
@@ -159,12 +160,13 @@ class SEOAndTopicTests(unittest.TestCase):
         def forbidden_client(*args, **kwargs):
             raise AssertionError("legacy clients must not be called for metadata")
         result = seo_optimizer.generate_seo_metadata(
-            Path("unused.mp4"), "Why People Over-Explain",
-            "People over-explain when they feel uncertain. This pattern changes conversations. #psychology #relationships #communication",
+            Path("unused.mp4"), "Why People Over-Explain #shorts #psychology",
+            "People over-explain when they feel uncertain. This pattern changes conversations. "
+            + " ".join(CORE_DESCRIPTION_HASHTAGS),
             ["over explaining", "psychology", "relationships", "communication", "dating"],
             vidiq_client=forbidden_client,
         )
-        self.assertEqual(result["title"], "Why People Over-Explain")
+        self.assertEqual(result["title"], "Why People Over-Explain #shorts #psychology")
         self.assertEqual(result["optimization_source"], "caller_authored_content_passthrough")
         self.assertNotIn("title_candidates", result)
 

@@ -94,6 +94,21 @@ class CycleRecoveryTests(unittest.TestCase):
             self.assertEqual(staged["clips"], [{"path": "keep.mp4"}])
             self.assertEqual(staged["publishing_metadata"]["title"], "Title")
 
+    def test_selected_title_gets_fallback_hashtags_within_the_character_limit(self):
+        metadata = {
+            "title": "Small Talk Changes Everything",
+            "title_candidates": [
+                {"title": "Small Talk Changes Everything", "score": 90, "trigger": "Curiosity"}
+            ],
+        }
+        result = orchestrator._ensure_metadata_title_hashtags(metadata)
+        self.assertLessEqual(len(result["title"]), 100)
+        self.assertEqual(
+            len(__import__("re").findall(r"(?<!\w)#[\w]+", result["title"])),
+            2,
+        )
+        self.assertEqual(result["title_candidates"][0]["title"], result["title"])
+
     def test_legacy_publishing_metadata_is_mapped_to_canonical_fields(self):
         normalized = orchestrator._normalize_publishing_metadata({
             "selected_title": "A useful title",
@@ -105,7 +120,11 @@ class CycleRecoveryTests(unittest.TestCase):
             "title_alternatives": ["Alt one", "Alt two", "Alt three"],
         })
         self.assertEqual(normalized["title"], "A useful title")
-        self.assertTrue(normalized["description"].endswith("#One #Two #Three"))
+        self.assertIn("#One #Two #Three", normalized["description"])
+        self.assertGreaterEqual(
+            len(__import__("re").findall(r"(?<!\w)#[\w]+", normalized["description"])),
+            20,
+        )
         self.assertEqual(normalized["selected_title_score"], 90)
         self.assertEqual(normalized["alternative_titles"], ["Alt one", "Alt two", "Alt three"])
 
@@ -115,7 +134,10 @@ class CycleRecoveryTests(unittest.TestCase):
             "description": "Two sentences. Another sentence.",
             "tags": ["social psychology", "communication", "relationships", "mindset", "reframe"],
         })
-        self.assertEqual(len(__import__("re").findall(r"(?<!\w)#[\w]+", normalized["description"])), 3)
+        self.assertGreaterEqual(
+            len(__import__("re").findall(r"(?<!\w)#[\w]+", normalized["description"])),
+            20,
+        )
 
     def fake_media(self, path, **kwargs):
         return {"path": str(path.resolve()), "valid": True, "width": 1080, "height": 1920,

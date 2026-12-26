@@ -28,7 +28,12 @@ from activity_monitor import (
 from cycle_recovery import CycleRecovery, atomic_json, sha256_file
 from daily_upload_ledger import DailyUploadLedger
 from production.publish_slots import next_available_publish_slot, slot_for_publish_at
-from publishing_metadata import metadata_defects
+from publishing_metadata import (
+    CORE_DESCRIPTION_HASHTAGS,
+    ensure_description_hashtags,
+    ensure_title_hashtags,
+    metadata_defects,
+)
 from production.footage_manager import ffprobe as probe_footage
 from production.storage_cleanup import cleanup_old_storage
 import agent_runtime
@@ -1530,18 +1535,7 @@ def _normalize_publishing_metadata(metadata):
         ]
         if missing:
             description = (description + " " + " ".join(missing)).strip()
-    existing_tags = re.findall(r"(?<!\w)#[\w]+", description)
-    if len(existing_tags) < 3:
-        for tag in metadata.get("tags", []):
-            hashtag = "#" + re.sub(r"[^A-Za-z0-9_]", "", str(tag).replace(" ", ""))
-            if hashtag != "#" and hashtag.casefold() not in {item.casefold() for item in existing_tags}:
-                existing_tags.append(hashtag)
-            if len(existing_tags) >= 3:
-                break
-        if len(existing_tags) < 3:
-            raise ValueError("publishing metadata must provide three relevant hashtags")
-        description = (description + " " + " ".join(existing_tags[-min(3, len(existing_tags)):])).strip()
-    normalized["description"] = description
+    normalized["description"] = ensure_description_hashtags(description, metadata.get("tags"))
     if "selected_title_score" not in normalized and metadata.get("title_score") is not None:
         normalized["selected_title_score"] = metadata["title_score"]
     if "selected_title_trigger" not in normalized:
@@ -1574,26 +1568,35 @@ def _repair_metadata_handoff(metadata):
     if title:
         repaired["title"] = title
 
-    description = str(repaired.get("description") or "").strip()
-    hashtag_matches = re.findall(r"(?<!\w)#[\w]+", description)
-    if len(hashtag_matches) != 3:
-        tags = repaired.get("tags")
-        candidates = []
-        if isinstance(tags, list):
-            candidates.extend(tags)
-        candidates.extend(hashtag_matches)
-        hashtags = []
-        for value in candidates:
-            hashtag = "#" + re.sub(r"[^A-Za-z0-9_]", "", str(value).replace("#", "").replace(" ", ""))
-            if hashtag != "#" and hashtag.casefold() not in {item.casefold() for item in hashtags}:
-                hashtags.append(hashtag)
-            if len(hashtags) == 3:
-                break
-        if len(hashtags) == 3:
-            prose = re.sub(r"(?<!\w)#[\w]+", "", description)
-            prose = re.sub(r"\s+", " ", prose).strip()
-            repaired["description"] = (prose + " " + " ".join(hashtags)).strip()
+    hashtags = repaired.get("hashtags")
+    hashtag_values = hashtags if isinstance(hashtags, list) else (
+        str(hashtags).split() if hashtags else []
+    )
+    repaired["description"] = ensure_description_hashtags(
+        repaired.get("description"),
+        [*(repaired.get("tags") if isinstance(repaired.get("tags"), list) else []),
+         *hashtag_values],
+    )
     return repaired
+
+
+def _ensure_metadata_title_hashtags(metadata):
+    """Make the selected title publishable and keep its selected candidate in sync."""
+    if not isinstance(metadata, dict):
+        return metadata
+    result = dict(metadata)
+    original = str(result.get("title") or "").strip()
+    title = ensure_title_hashtags(original)
+    result["title"] = title
+    candidates = result.get("title_candidates")
+    if isinstance(candidates, list):
+        updated = []
+        for candidate in candidates:
+            if isinstance(candidate, dict) and str(candidate.get("title") or "").strip().casefold() == original.casefold():
+                candidate = {**candidate, "title": title}
+            updated.append(candidate)
+        result["title_candidates"] = updated
+    return result
 
 
 def _autonomous_cycle_body():
@@ -1861,15 +1864,24 @@ content strategy at {strategy_path}, and the rendered manifest at {manifest_path
 accurate title for the finished original rap music video. The description should promote the
 entertainment and performance, not explain the topic or invent factual claims. Write one strict
 JSON object to exactly {metadata_stage_path} with these fields:
-- title: the selected title, 1-100 characters.
+- title: a short, accurate title with 2-5 relevant, widely used niche hashtags, no more
+  than 100 characters total including hashtags. Prefer 2-3 hashtags to preserve readable title text.
 - Keep the title tightly aligned with this authoritative selected topic: {selected_topic}
   Preserve its core subject; a catchy rephrasing is fine, but do not switch to an adjacent idea.
-- title_candidates: exactly 10 distinct title objects, each with title, numeric score, and a
-  short trigger. Include the selected title exactly once.
+- title_candidates: exactly 10 distinct, publishable title objects, each with title, numeric
+  score, and a short trigger. Every candidate title must include 2-5 relevant hashtags and
+  stay within 100 characters. Include the selected title exactly once.
 - alternative_titles: exactly 3 distinct alternatives, none equal to the selected title.
 - selected_title_score: the numeric score of the selected candidate.
 - selected_title_trigger: why this title best represents the video and creates clear curiosity.
-- description: 2-4 concise entertainment-focused sentences followed by exactly 3 relevant, unique hashtags.
+- description: 2-4 concise entertainment-focused sentences followed by 20-30 distinct,
+  relevant hashtags. Mix topic-specific terms with globally recognizable tags from the
+  psychology, social behavior, communication, self-improvement, and rap/Shorts niches.
+  Avoid unrelated trend-bait, duplicate hashtags, and claims about search volume.
+- Use web_search to research current, globally common hashtags for this exact topic and niche
+  when the tool is available. Treat search results as evidence of relevance, not verified
+  search-volume rankings. If live research is unavailable, choose from this evergreen fallback
+  bank only where each tag fits the video: {" ".join(CORE_DESCRIPTION_HASHTAGS)}
 - tags: exactly 5 distinct relevant tags, each no longer than 30 characters.
 - Recent titles from generated cycles: {json.dumps(recent_titles, ensure_ascii=False)}
 - Do not repeat or closely rephrase a recent title. If the topic overlaps, use a new, entertaining
@@ -1903,6 +1915,7 @@ METADATA_FILE={metadata_stage_path}.
         metadata["tags"] = []
     metadata = _avoid_recent_title_reuse(metadata, recent_titles)
     metadata = _align_title_to_topic(metadata, selected_topic)
+    metadata = _ensure_metadata_title_hashtags(metadata)
     defects = metadata_defects(metadata)
     validation_status = "PASS" if not defects else "FAIL"
     activity("publishing", "metadata_validation", "INFO", {

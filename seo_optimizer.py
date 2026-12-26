@@ -9,6 +9,13 @@ from __future__ import annotations
 
 import re
 
+from publishing_metadata import (
+    MAX_DESCRIPTION_HASHTAGS,
+    MAX_TITLE_HASHTAGS,
+    MIN_DESCRIPTION_HASHTAGS,
+    MIN_TITLE_HASHTAGS,
+)
+
 
 def generate_seo_metadata(
     video_path,
@@ -35,10 +42,18 @@ def generate_seo_metadata(
     sentences = [part for part in re.split(r"(?<=[.!?])\s+", body) if part.strip()]
     if not title or len(title) > 100:
         raise ValueError("Title must contain 1-100 characters.")
+    title_hashtags = re.findall(r"(?<!\w)#[\w]+", title)
+    if not MIN_TITLE_HASHTAGS <= len(title_hashtags) <= MAX_TITLE_HASHTAGS:
+        raise ValueError("Title must contain 2-5 relevant hashtags.")
+    if len({item.casefold() for item in title_hashtags}) != len(title_hashtags):
+        raise ValueError("Title hashtags must be unique.")
     if not 2 <= len(sentences) <= 4:
         raise ValueError("Description must contain 2-4 concise sentences.")
-    if len(found) != 3 or len(hashtag_list) != 3:
-        raise ValueError("Description must contain exactly 3 relevant hashtags.")
+    if (not MIN_DESCRIPTION_HASHTAGS <= len(found) <= MAX_DESCRIPTION_HASHTAGS
+            or len(hashtag_list) != len(found)):
+        raise ValueError("Description must contain 20-60 relevant hashtags.")
+    if len({item.casefold() for item in found}) != len(found):
+        raise ValueError("Description hashtags must be unique.")
     if len(tags) != 5 or len({str(tag).casefold() for tag in tags}) != len(tags):
         raise ValueError("Provide exactly 5 unique relevant metadata tags.")
     return {
