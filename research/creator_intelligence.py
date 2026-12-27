@@ -44,27 +44,21 @@ STOP_WORDS = {
 
 # These are metadata-title themes, not claims inferred from scripts.
 TOPIC_TAXONOMY = {
-    "communication": {"conversation", "talk", "texting", "text", "message", "reply", "listen", "listening", "silence", "pause", "awkward", "communicate"},
-    "relationships": {"relationship", "dating", "date", "romantic", "attraction", "partner", "couple", "crush", "flirt", "love"},
-    "friendship": {"friend", "friends", "friendship", "social", "connection", "lonely", "belonging"},
-    "social_anxiety": {"anxiety", "nervous", "awkward", "rejection", "ignored", "embarrassed", "embarrassment", "overthink", "overthinking"},
-    "boundaries": {"boundary", "boundaries", "peoplepleasing", "people", "respect", "assertive", "saying", "no"},
-    "first_impressions": {"impression", "first", "eye", "contact", "body", "language", "gesture", "perception"},
-    "conflict": {"argument", "conflict", "fight", "disagree", "disagreement", "defensive", "defensiveness", "apologize", "apology"},
-    "social_media": {"social", "media", "online", "instagram", "notification", "phone", "seen", "read"},
-    "attention_and_validation": {"attention", "validation", "approval", "ignored", "jealousy", "jealous", "attention-seeking", "neediness"},
+    "genres": {"hiphop", "rap", "pop", "rock", "jazz", "electronic", "soul", "indie"},
+    "performance": {"stage", "live", "concert", "crowd", "vocal", "sing", "rap"},
+    "production": {"beat", "producer", "studio", "mix", "sample", "drum", "bass"},
+    "instruments": {"guitar", "piano", "drum", "synth", "saxophone", "strings"},
+    "songwriting": {"lyrics", "hook", "chorus", "verse", "rhyme", "melody"},
+    "music_culture": {"album", "artist", "band", "tour", "playlist", "mixtape"},
 }
 
 ANGLE_TEMPLATES = {
-    "communication": "Awkward chat pause: smooth save or total flop?",
-    "relationships": "Awkward date: charming move or cringe mistake?",
-    "friendship": "Friendship challenge: awkward comeback or smooth save?",
-    "social_anxiety": "Awkward moment: overthinker versus smooth comeback",
-    "boundaries": "People-pleaser challenge: can you say no?",
-    "first_impressions": "First-date fail: awkward eye contact or smooth save?",
-    "conflict": "Tiny argument: dramatic reaction or calm comeback?",
-    "social_media": "Seen-message challenge: reply now or leave on read?",
-    "attention_and_validation": "Attention check: compliment flex or awkward flop?",
+    "genres": "One beat, three genres: which version hits hardest?",
+    "performance": "Deep rap meets soft vocals on one stage",
+    "production": "A bare beat turns into a full track",
+    "instruments": "One riff, two completely different moods",
+    "songwriting": "A tiny hook becomes the whole chorus",
+    "music_culture": "The backstage moment before the first downbeat",
 }
 
 

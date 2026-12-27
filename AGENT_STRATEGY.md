@@ -1,10 +1,8 @@
-# HERMES STRATEGY — MINDECODED
+# HERMES STRATEGY — MUSIC SHORTS
 
-Create English-language Shorts for young adults about everyday social psychology,
-human behaviour, relationships, social dynamics, communication, and practical
-social skills. Keep ideas recognizable, emotionally relatable, entertaining, and
-grounded in an original angle. Do not use general-knowledge, animal, geography,
-unrelated health, or unrelated celebrity topics.
+Create original English-language music Shorts. Center ideas on memorable original
+lyrics, character, performance, rhythm, genre, instruments, and music culture. Do
+keep every cycle focused on music and performance.
 
 Creator performance is historical evidence from manually approved channels. It
 does not establish search volume or guarantee future performance.
@@ -26,8 +24,7 @@ Use the exact selected topic supplied by the selector. Create an original angle
 and treatment; do not copy or closely paraphrase creator titles. Read the actual
 topic history from `learning/topics_used.json` and preserve its existing entries.
 If creator evidence is unavailable or stale, use editorial scoring and topic
-history only. Reject topics outside everyday social psychology, human behaviour,
-relationships, communication, social dynamics, and practical social skills.
+history only. Reject topics outside music, songwriting, performance, genres, instruments, production, and music culture.
 
 ## 4. SCRIPT GENERATION RULES
 

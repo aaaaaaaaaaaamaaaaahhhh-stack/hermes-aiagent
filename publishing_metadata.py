@@ -10,11 +10,10 @@ MIN_TITLE_HASHTAGS = 2
 MAX_TITLE_HASHTAGS = 5
 
 CORE_DESCRIPTION_HASHTAGS = (
-    "#shorts", "#psychology", "#psychologyfacts", "#socialpsychology",
-    "#socialskills", "#humanbehavior", "#communication", "#relationships",
-    "#selfimprovement", "#personalgrowth", "#mindset", "#emotionalintelligence",
-    "#bodylanguage", "#confidence", "#socialbehavior", "#lifeadvice",
-    "#motivation", "#rap", "#hiphop", "#music",
+    "#shorts", "#music", "#originalmusic", "#newmusic", "#musicvideo",
+    "#song", "#singer", "#rapper", "#rapmusic", "#hiphop", "#beat",
+    "#producer", "#vocals", "#duet", "#independentmusic", "#musician",
+    "#songwriter", "#musicshorts", "#performance", "# Agnes",
 )
 
 
@@ -74,7 +73,7 @@ def ensure_title_hashtags(title):
             seen.add(hashtag.casefold())
         if len(hashtags) == MAX_TITLE_HASHTAGS:
             break
-    for hashtag in ("#shorts", "#psychology", "#socialskills"):
+    for hashtag in ("#shorts", "#music", "#musicvideo"):
         if hashtag.casefold() not in seen:
             hashtags.append(hashtag)
             seen.add(hashtag.casefold())

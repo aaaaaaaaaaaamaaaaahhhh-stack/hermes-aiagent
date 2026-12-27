@@ -18,33 +18,23 @@ TOPIC_WEIGHTS = {
     "researchability_reliability": 10,
 }
 
-_EVERYDAY = {"texting", "conversation", "dating", "relationship", "friendship", "work", "awkward", "ignored", "attention", "argument", "first", "impression", "silence", "rejection", "compliment", "eye", "contact", "small", "talk", "social", "people", "partner", "message", "boundary", "confidence", "listening", "misunderstood"}
-_EMOTIONAL = {"rejection", "ignored", "anxiety", "awkward", "attraction", "jealousy", "conflict", "silence", "trust", "embarrassment", "uncertainty", "connection", "lonely", "misunderstood", "interest", "respect"}
-_VISUAL = {"texting", "conversation", "eye", "contact", "body", "language", "date", "argument", "silence", "work", "phone", "message", "gesture", "reaction", "friendship", "meeting", "attention"}
-_NICHE = {"psychology", "behavior", "behaviour", "relationship", "social", "attraction", "communication", "perception", "emotion", "friendship", "conversation", "dating", "people", "attention", "decision", "trust", "conflict"}
-_HEAVY_TERMS = {"neuropsychological", "metacognitive", "epistemic", "psychopathology", "neurotransmitter", "theoretical", "operationalization", "methodology"}
-_ENTERTAINING = {"surprising", "awkward", "mistake", "challenge", "experiment", "versus", "difference", "test", "reaction", "unexpected", "myth", "signal"}
+_EVERYDAY = {"music", "song", "beat", "stage", "studio", "vocal", "rhythm", "genre", "artist", "instrument", "hook", "chorus", "bass", "drums"}
+_EMOTIONAL = {"energy", "joy", "heartbreak", "hype", "dream", "power", "nostalgia", "hope", "freedom", "triumph"}
+_VISUAL = {"stage", "studio", "guitar", "piano", "drums", "microphone", "crowd", "dance", "concert", "lights"}
+_NICHE = {"music", "song", "beat", "rap", "sing", "vocal", "instrument", "producer", "genre", "melody", "rhythm", "album"}
+_HEAVY_TERMS = {"theoretical", "operationalization", "methodology"}
+_ENTERTAINING = {"unexpected", "switch", "challenge", "remix", "duet", "drop", "hook", "riff", "battle"}
 _EDITORIAL_FALLBACK_TOPICS = [
-    ("Group chat silence: peaceful break or instant overthink?", "communication"),
-    ("Alarm snooze battle: five more minutes or morning meltdown?", "daily life"),
-    ("Plans get canceled: disappointment first, freedom second?", "relationships"),
-    ("Voice note versus text: quick reply or surprise podcast?", "communication"),
-    ("Trying to leave a party: quick goodbye or side quest?", "social dynamics"),
-    ("Choosing a show: one episode or midnight debate?", "daily life"),
-    ("Phone at one percent: calm confidence or panic speedrun?", "daily life"),
-    ("Waiting for food delivery: patience mode or doorway patrol?", "daily life"),
-    ("Small talk at checkout: friendly moment or social boss level?", "social skills"),
-    ("When someone says we need to talk: calm chat or panic remix?", "relationships"),
-    ("Who picks the playlist: DJ energy or group democracy?", "friendship"),
-    ("Walking into the wrong room: smooth exit or new identity?", "awkward moments"),
-    ("Reading a message twice: clarity check or overthink loop?", "communication"),
-    ("Weekend plans: free time or decision paralysis?", "daily life"),
-    ("Meeting the friend group: normal hello or audition energy?", "friendship"),
-    ("Sharing fries: kind gesture or boundary negotiation?", "friendship"),
-    ("Group photo: natural smile or forty takes?", "social dynamics"),
-    ("Awkward silence: fill the gap or let it breathe?", "communication"),
-    ("The friend who says on my way while still at home", "friendship"),
-    ("A phone call arrives: pick up, decline, or mystery?", "daily life"),
+    ("One beat, three genres: which version hits hardest?", "genres"),
+    ("Deep rap meets soft vocals on one stage", "performance"),
+    ("A bare beat turns into a full track", "production"),
+    ("One riff, two completely different moods", "instruments"),
+    ("A tiny hook becomes the whole chorus", "songwriting"),
+    ("The backstage moment before the first downbeat", "music_culture"),
+    ("Bass drop switch-up: half-time or double-time?", "production"),
+    ("Guitar against synth: who owns the final chorus?", "instruments"),
+    ("Two voices trade bars, then sing the hook together", "performance"),
+    ("Turn a quiet verse into a stadium-sized finish", "songwriting"),
 ]
 
 
@@ -125,14 +115,14 @@ def _history(path: str | Path = TOPICS_HISTORY) -> list[str]:
             for item in data if str(item.get("topic", "") if isinstance(item, dict) else item).strip()]
 
 
-def is_minddecoded_topic(topic: str, category: str | None = None) -> bool:
+def is_music_topic(topic: str, category: str | None = None) -> bool:
     words = _words(topic)
     if words & _OFF_NICHE:
         return False
     if category not in TOPIC_TAXONOMY:
         return False
     # The controlled taxonomy supplies the niche boundary; require at least one
-    # recognizable everyday/social cue in the angle itself as a second check.
+    # recognizable music cue in the angle itself as a second check.
     niche_words = set().union(*TOPIC_TAXONOMY.values()) | _EVERYDAY | _NICHE
     return bool(words & niche_words)
 
@@ -156,7 +146,7 @@ def _candidate_rows(intelligence: dict | None) -> list[dict]:
         category = str(cluster.get("cluster_id", ""))
         topic = str(ANGLE_TEMPLATES.get(category) or cluster.get("original_angle_seed") or "").strip()
         video_ids = cluster.get("video_ids")
-        if (not topic or category not in TOPIC_TAXONOMY or not is_minddecoded_topic(topic, category)
+        if (not topic or category not in TOPIC_TAXONOMY or not is_music_topic(topic, category)
                 or not isinstance(video_ids, list) or not video_ids):
             continue
         titles = [title_by_id.get(video_id, "") for video_id in video_ids]

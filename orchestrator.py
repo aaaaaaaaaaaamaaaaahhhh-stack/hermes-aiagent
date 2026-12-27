@@ -1061,26 +1061,29 @@ STAGE 4A — AGNES RAP MUSIC-VIDEO PROMPT
 Read {research_path}, {strategy_path}, and the four lyric lines in {script_path}. Write a concrete,
 production-ready Agnes prompt for the selected entertainment concept {selected_topic}. The lyrics
 are the only spoken/sung words and must be performed exactly as written. Make the finished video
-entertainment-first; do not explain psychology, teach a lesson, or add factual narration.
+entertainment-first; do not add educational narration or teach a lesson, or add factual narration.
 
 Write a structured prompt with exactly these sections: FORMAT, STYLE, RECURRING STAGE AND
 CHARACTERS, 12-SECOND PERFORMANCE, CAMERA AND LIGHT, AUDIO, EXCLUSIONS. It must demand an exactly
 12-second, 720p, vertical 9:16 animated music video. Every video uses the same recognizable stage:
 dark charcoal floor, indigo backdrop, warm overhead spotlight, magenta/cyan side lights, subtle
-crowd silhouettes, and two standing microphones. The two adult rappers are teammates with a shared
-journey: early grind and setbacks, practice, then earning the stage together. Both actively rap the
-exact supplied lines with distinct, complementary voices; neither is a silent reactor. Assign line 1
-to the left rapper, line 2 to the right rapper, line 3 back to the left rapper, and line 4 to both as
-a tight team finish or word-limited call-and-response using only the supplied lyric words. Keep
+crowd silhouettes, and two standing microphones. The two adult performers are teammates with a shared
+journey: early grind and setbacks, practice, then earning the stage together. Give them fixed, clearly
+different vocal roles: the left character delivers a low, rich deep voice as the lead rapper; the right
+character sings in a soft, warm, gentle melodic voice. Assign line 1 to the left character's deep rap,
+line 2 to the right character's soft singing, line 3 back to the left character's deep rap, and line 4
+to both, with the rapper leading and the singer adding a soft harmony or response. Use only the exact
+supplied lyric words; neither character is silent. Keep
 stage layout, lighting, character positions, and camera geography consistent.
 
-Both rappers start immediately over a punchy original hip-hop beat. Fit the exact four lyric lines
-(8–10 spoken words per line, 32–40 total) into the 12 seconds with clear rhythmic delivery and
+The rapper starts immediately over a punchy original hip-hop beat. During the singer's line, briefly
+soften and thin the beat with lighter percussion and reduced bass so her gentle melodic voice comes
+forward; return to the main groove for the rapper's next line and shared finish. Fit the exact four
+lyric lines (8–10 spoken words per line, 32–40 total) into the 12 seconds with clear delivery and
 matching lip sync. Shape the lines as a shared rise from the grind to an earned win. Give each bar
-its own pocket: steady and punchy, laid-back half-time, quick syncopated double-time, then a strong
-united finish. Add brief breath spaces and dynamic accents; don't make every bar the same pace.
-Make both performers sound technically skilled, charismatic, and locked to the groove, with crisp
-diction and complementary vocal tone; no monotone delivery or real-artist imitation. Complete the
+its own pocket: deep, steady rap; soft melodic singing over the lighter beat; quick syncopated deep-rap
+burst; then a strong united finish. Add brief breath spaces and dynamic accents. Make the rapper's low
+voice and the singer's soft tone clearly distinct; no monotone delivery or real-artist imitation. Complete the
 lyrics by 11.5 seconds and leave only a brief beat finish. Do not add a spoken intro, outro, ad-libs,
 repeated lyrics, or extra dialogue. Create an original beat only; no known song, sample, melody,
 artist imitation, or copyrighted lyrics. Use a strong kick and snare/clap, syncopated hi-hats,
@@ -1689,7 +1692,7 @@ CURRENT-CYCLE CONTEXT:
 {json.dumps(strategy_context, ensure_ascii=False, indent=2)}
 
 GLOBAL EDITORIAL RULES:
-- Channel niche: everyday social psychology, human behaviour, relationships, social dynamics, communication, and practical social skills.
+- Channel niche: original music, performance, songwriting, genres, instruments, and music culture.
 - Audience: English-speaking young people ages 12–30. Use recognizable everyday situations and plain, engaging English.
 - Make every Short an entertainment-first original rap/music video inspired by the selected topic, not an information-focused explanation or lesson.
 - Every video uses Agnes AI only: no Pexels, stock footage, external clips, TTS narration, post-clip narration, or separate music mix. The generated clip and its native rap/beat audio are the complete video.
@@ -1714,7 +1717,7 @@ a final-answer summary for the file.
 Use a compact structure with: selected_topic, plain_language_explanation, established_findings,
 important_caveats, common_misconceptions, everyday_examples, useful_takeaway, and sources.
 Each source must contain title, publisher, URL, and the exact claim it supports. Prefer primary
-research, reputable academic/health/psychology sources, or established institutions. Distinguish
+music sources, artist interviews, release information, or established music publications. Distinguish
 well-supported findings from hypotheses, popular labels, and uncertain interpretations.
 Do not write the script, storyboard, title, or publishing metadata in this stage.
 End your response with RESEARCH_FILE={research_path}.
@@ -1898,8 +1901,7 @@ JSON object to exactly {metadata_stage_path} with these fields:
 - selected_title_score: the numeric score of the selected candidate.
 - selected_title_trigger: why this title best represents the video and creates clear curiosity.
 - description: 2-4 concise entertainment-focused sentences followed by 20-30 distinct,
-  relevant hashtags. Mix topic-specific terms with globally recognizable tags from the
-  psychology, social behavior, communication, self-improvement, and rap/Shorts niches.
+  relevant hashtags. Mix music-specific terms with globally recognizable music and Shorts tags.
   Avoid unrelated trend-bait, duplicate hashtags, and claims about search volume.
 - Use web_search to research current, globally common hashtags for this exact topic and niche
   when the tool is available. Treat search results as evidence of relevance, not verified
