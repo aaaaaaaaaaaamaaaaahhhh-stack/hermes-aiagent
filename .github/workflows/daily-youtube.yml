@@ -259,6 +259,7 @@ jobs:
             agent_runtime.py
             activity_monitor.py
             cycle_recovery.py
+            publishing_metadata.py
             orchestrator.py
             topic_selector.py
             daily_upload_ledger.py
