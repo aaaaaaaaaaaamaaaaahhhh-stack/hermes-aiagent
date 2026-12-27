@@ -37,11 +37,11 @@ def _load_environment() -> None:
     load_local_env()
 
 
-def _ready() -> list[str]:
+def _ready(*, require_agent_key: bool = True) -> list[str]:
     issues: list[str] = []
     _load_environment()
-    if not (os.environ.get("NVIDIA_API_KEY", "").strip()
-            or os.environ.get("GROQ_API_KEY", "").strip()):
+    if require_agent_key and not (os.environ.get("NVIDIA_API_KEY", "").strip()
+                                  or os.environ.get("GROQ_API_KEY", "").strip()):
         issues.append("Neither NVIDIA_API_KEY nor GROQ_API_KEY is configured")
     if not TOKEN.is_file():
         issues.append("YouTube OAuth token file is missing")
@@ -265,6 +265,54 @@ def _reserve_open_slot(run_id: str, requested_slot: str, remote: list[dict[str, 
     raise DailyUploadBlocked("publishing slots kept closing during reservation; retry on next cycle")
 
 
+def _recover_and_reconcile_ledger(youtube, remote: list[dict[str, Any]]) -> None:
+    """Repair trusted local ledger state from YouTube history, then resolve pending runs."""
+    health = LEDGER.recovery_status()
+    if health["recovery_required"]:
+        if health.get("fatal"):
+            raise DailyLedgerRecoveryRequired(
+                f"{health['reason']}; YouTube history was checked; manual ledger recovery is required"
+            )
+        candidate = health.get("state")
+        if candidate is None:
+            if not health.get("fresh"):
+                raise DailyLedgerRecoveryRequired(
+                    "daily ledger is corrupt and no trusted recovery copy exists"
+                )
+            candidate = _state_from_upload_history(remote, DailyUploadLedger.day_key())
+        LEDGER.replace_from_recovery(candidate)
+        print(f"DAILY_LEDGER_RECOVERY=COMPLETED source={health['reason']}", flush=True)
+    _reconcile(LEDGER, youtube, remote)
+
+
+def reconcile_only() -> int:
+    """Read YouTube history and repair local ledger state without starting production."""
+    issues = _ready(require_agent_key=False)
+    if issues:
+        for issue in issues:
+            print(f"READINESS_ERROR={issue}", file=sys.stderr)
+        return 2
+
+    from youtube_scheduler import get_youtube, recent_channel_videos
+
+    try:
+        with LEDGER.run_lock():
+            youtube = get_youtube()
+            try:
+                remote = recent_channel_videos(youtube)
+            except Exception as exc:
+                print(f"RECONCILIATION_ERROR={type(exc).__name__}; ledger unchanged", file=sys.stderr)
+                return 2
+            _recover_and_reconcile_ledger(youtube, remote)
+            LEDGER.validate_read_only()
+            print("DAILY_LEDGER_RECONCILIATION=COMPLETED; production_not_started", flush=True)
+            return 0
+    except (DailyLedgerError, DailyUploadBlocked, OSError) as exc:
+        print(f"DAILY_LEDGER_RECONCILIATION=FAILED error={type(exc).__name__}: {exc}",
+              file=sys.stderr)
+        return 3
+
+
 def run_daily() -> int:
     issues = _ready()
     if issues:
@@ -284,38 +332,17 @@ def run_daily() -> int:
     slot_key = DailyUploadLedger.slot_key(day, slot)
     try:
         with LEDGER.run_lock():
-            health = LEDGER.recovery_status()
             youtube = get_youtube()
             try:
                 remote = recent_channel_videos(youtube)
             except Exception as exc:
                 print(f"RECONCILIATION_ERROR={type(exc).__name__}; no production started", file=sys.stderr)
                 return 2
-            if health["recovery_required"]:
-                if health.get("fatal"):
-                    print(f"DAILY_UPLOAD=BLOCKED_LEDGER_RESET reason={health['reason']}; "
-                          "YouTube history was checked; manual ledger recovery is required",
-                          file=sys.stderr)
-                    return 3
-                candidate = health.get("state")
-                if candidate is None:
-                    if not health.get("fresh"):
-                        print("DAILY_UPLOAD=BLOCKED_LEDGER_CORRUPT; no trusted recovery copy exists",
-                              file=sys.stderr)
-                        return 3
-                    try:
-                        candidate = _state_from_upload_history(remote, day)
-                    except DailyLedgerError as exc:
-                        print(f"DAILY_UPLOAD=BLOCKED_HISTORY_INCOMPLETE reason={exc}", file=sys.stderr)
-                        return 3
-                try:
-                    LEDGER.replace_from_recovery(candidate)
-                except DailyLedgerError as exc:
-                    print(f"DAILY_UPLOAD=BLOCKED_LEDGER_REPAIR error={type(exc).__name__}",
-                          file=sys.stderr)
-                    return 3
-                print(f"DAILY_LEDGER_RECOVERY=COMPLETED source={health['reason']}", flush=True)
-            _reconcile(LEDGER, youtube, remote)
+            try:
+                _recover_and_reconcile_ledger(youtube, remote)
+            except DailyLedgerError as exc:
+                print(f"DAILY_UPLOAD=BLOCKED_LEDGER_RECOVERY reason={exc}", file=sys.stderr)
+                return 3
             try:
                 selected, state = _reserve_open_slot(run_id, requested_slot, remote)
             except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
@@ -411,6 +438,8 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", "--dry-run", action="store_true",
                       help="validate local readiness without contacting YouTube or running production")
+    mode.add_argument("--reconcile-only", action="store_true",
+                      help="reconcile the local upload ledger from YouTube history without running production")
     mode.add_argument("--run", action="store_true", help="run the existing production pipeline once")
     args = parser.parse_args(argv)
     if args.check:
@@ -424,10 +453,15 @@ def main(argv: list[str] | None = None) -> int:
         if issues:
             for issue in issues:
                 print(f"READINESS_ERROR={issue}", file=sys.stderr)
+            if any("YouTube history reconciliation is required" in issue for issue in issues):
+                print("Run ./run.sh --reconcile-only to recover the ledger without starting production.",
+                      file=sys.stderr)
             return 2
         print(f"READINESS=PASS project={ROOT} timezone=Europe/London")
         print("READINESS=PASS daily ledger readable; no YouTube API or production call made")
         return 0
+    if args.reconcile_only:
+        return reconcile_only()
     return run_daily()
 
 

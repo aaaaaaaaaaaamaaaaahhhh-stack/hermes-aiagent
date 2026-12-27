@@ -13,8 +13,11 @@ if [[ "${1:-}" == "--check" || "${1:-}" == "--dry-run" ]]; then
 fi
 if [[ ! -f .env ]]; then cp .env.example .env; chmod 600 .env; echo "Created private .env. Add NVIDIA_API_KEY (or GROQ_API_KEY) and PEXELS_API_KEY, then rerun." >&2; exit 2; fi
 if [[ ! -x .venv/bin/python ]]; then python3 -m venv .venv; fi
-if [[ ! -f .venv/.requirements-installed ]]; then .venv/bin/pip install -r requirements-cloudshell.txt; touch .venv/.requirements-installed; fi
+if [[ ! -f .venv/.requirements-installed ]]; then .venv/bin/python -m pip install -r requirements-cloudshell.txt; touch .venv/.requirements-installed; fi
 mkdir -p growth_workspace/footage growth_workspace/downloaded_clips .private/youtube logs
+if [[ "${1:-}" == "--reconcile-only" ]]; then
+  exec .venv/bin/python scripts/daily_youtube.py --reconcile-only
+fi
 if [[ $# -eq 0 ]]; then set -- --run; fi
 if [[ "$1" == "--run" || "$1" == "--fill-buffer" || "$1" == "--resume" ]]; then
   if ! .venv/bin/python -c 'import agent_runtime,os,sys; sys.exit(0 if (os.environ.get("NVIDIA_API_KEY") or os.environ.get("GROQ_API_KEY")) else 1)' >/dev/null 2>&1; then
