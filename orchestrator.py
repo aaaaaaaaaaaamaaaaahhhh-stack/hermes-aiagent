@@ -2067,6 +2067,11 @@ METADATA_FILE={metadata_stage_path}.
             "reserved by another run" in detail
             or "a confirmed upload already exists for" in detail
             or "is not in a publishable state" in detail
+            # The coordinator checked YouTube and found another verified
+            # scheduled video on this local publishing day. Retry the intact
+            # render in the next available slot; unresolved legacy records
+            # and ambiguous upload outcomes must still stop here.
+            or "a verified scheduled video already occupies this day" in detail
         )
         if slot_closed and slot_retry < 19:
             next_time = next_available_publish_time(after_publish_at=publish_at)
