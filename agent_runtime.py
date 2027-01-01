@@ -264,9 +264,9 @@ TOOLS = [
     {"type": "function", "function": {"name": "web_open", "description": "Open a public HTTP(S) page and extract readable text.",
      "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}}},
     {"type": "function", "function": {"name": "agnes_video_generator",
-     "description": "Generate the complete 12-second vertical Agnes AI rap music video from the supplied detailed prompt. Both adult characters are teammates who share the exact original lyrics as a coordinated rap duet, with distinct voices and contrasting cadences, over an original instrumental beat in the native audio; do not add narration, captions, or on-screen text.",
+     "description": "Generate the complete 12-second vertical Agnes AI rap music video from the supplied detailed prompt, including its original character names and venue name for the title. Open with an original instrumental-only beat for 4 seconds and a high aerial push from a huge audience toward the stage, then have both adult teammate characters perform the exact original lyrics as a coordinated rap duet with distinct voices and contrasting cadences; do not add narration, captions, or on-screen text.",
      "parameters": {"type": "object", "properties": {
-         "prompt": {"type": "string", "description": "The complete Agnes rap music-video prompt, including the exact short lyrics, recurring stage scene, character actions, and original beat instructions."},
+         "prompt": {"type": "string", "description": "The complete Agnes rap music-video prompt, including exact short lyrics, two original performer names, an original venue name, a huge audience, a 4-second aerial instrumental-only intro, character actions, and original beat instructions."},
          "output_path": {"type": "string", "description": "Destination MP4 path inside growth_workspace/cycles."}},
          "required": ["prompt", "output_path"]}}},
 ]
@@ -348,7 +348,7 @@ def run_agent(prompt: str, required_tool: str | None = None) -> str | None:
         "Prefer web_search and web_open for research, cite exact public URLs in saved source notes, "
         "and use list_directory before reading uncertain paths. For Python commands pass argv arrays "
         "such as [python3, production/footage_search.py, ...]; no shell syntax is available. "
-        "All videos are original Agnes AI rap music videos; never use Pexels, stock footage, external "
+        "All videos are original Agnes AI rap music videos with a 4-second instrumental-only intro; never use Pexels, stock footage, external "
         "video, post-clip narration, or a separately mixed music track. Keep the final video to 12 seconds. "
         "Follow the user's stage instructions exactly. Never claim an artifact was written unless "
         "write_file succeeded. Return a concise completion note and the requested marker."

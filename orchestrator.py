@@ -5,6 +5,7 @@ import argparse
 from pathlib import Path
 import json
 import hashlib
+import random
 import subprocess
 import tempfile
 import shutil
@@ -174,7 +175,13 @@ def _align_title_to_topic(metadata, selected_topic):
             return float(item.get("score") or 0)
         except (TypeError, ValueError, OverflowError):
             return 0.0
-    close = [item for item in valid if _title_similarity(item.get("title"), topic) >= 0.35]
+    topic_words = {word for word in re.findall(r"[a-z0-9]+", topic.lower())
+                   if len(word) > 2 and word not in {"the", "and", "for", "with", "why", "how", "what", "when"}}
+    close = [item for item in valid
+             if _title_similarity(item.get("title"), topic) >= 0.35
+             or (re.search(r"\bvs\b.*\b(?:semi[- ]final|final)\b", str(item.get("title") or ""), re.I)
+                 and len(topic_words & set(re.findall(r"[a-z0-9]+", str(item.get("title") or "").lower())))
+                 >= max(1, math.ceil(len(topic_words) * 0.5)))]
     choice = max(close, key=candidate_score) if close else None
     title = str(choice.get("title") or "").strip() if choice else topic
     result = dict(metadata)
@@ -1032,14 +1039,22 @@ Output only spoken narration in the script file; do not modify any other cycle f
 def _fallback_agnes_prompt(selected_topic, selected_hook, script):
     """Create a compact fixed-stage Agnes rap prompt if prompt generation fails."""
     lyrics = "\n".join(line.strip() for line in str(script).splitlines() if line.strip())
-    return f"""FORMAT: Exactly 12 seconds, vertical 9:16, 720p, polished stylized 3D animation. One coordinated two-person rap performance; no intro, outro, montage, or scene change.
-STYLE: Premium expressive 3D animation, punchy music-video energy, readable faces and gestures, bold charcoal, indigo, magenta, and cyan lighting.
-RECURRING STAGE AND CHARACTERS: Reuse the same recognizable small performance stage in every video: dark charcoal floor, indigo backdrop, one warm overhead spotlight, magenta/cyan side lights, subtle crowd silhouettes, and two standing microphones. Two adult animated rappers are longtime teammates who built their craft together, faced early setbacks, kept practicing, and earned this moment side by side. They face each other across the stage, trading confident, supportive energy. Keep the stage layout, lighting, and camera geography consistent throughout.
-12-SECOND PERFORMANCE: Start the beat and vocals immediately. Perform the four supplied lyric lines exactly and in order with clear lip sync: line 1 by the left rapper; line 2 handed to the right rapper in a distinct voice; line 3 by the left rapper with a quick-flow burst; line 4 shared by both as a confident team finish, tightly together or in brief call-and-response using only the supplied words. Both rappers must audibly rap; neither is a silent spectator. Let the lyrics evoke their shared journey from early grind and setbacks to this earned stage moment. Give each line a distinct pocket: steady and punchy, laid-back half-time, quick syncopated double-time, then a strong united finish. Use a short breath/pause between selected bars; avoid a flat, same-speed delivery throughout. Do not add words, ad-libs, dialogue, or repeat a line:
+    character_names = random.sample((
+        "Meso", "Leo", "Zaylora", "Nyxen", "Kaelix", "Veyra", "Solstice",
+        "Elowen", "Kairo", "Ariax", "Zephyr", "Luxor", "Azura", "Onyx",
+    ), 2)
+    stage_name = random.choice((
+        "Neon Crown Arena", "Velvet Voltage Stage", "Starlight Dome",
+        "Obsidian Hall", "Goldline Coliseum", "Skyfire Arena",
+    ))
+    return f"""FORMAT: Exactly 12 seconds, vertical 9:16, 720p, polished stylized 3D animation. One coordinated two-person rap performance; no scene intro, outro, montage, or scene change. The first 4 seconds are instrumental only.
+STYLE: Premium expressive 3D animation, punchy music-video energy, readable faces and gestures, bold charcoal, indigo, magenta, and cyan lighting, with the scale and excitement of a packed live show.
+RECURRING STAGE AND CHARACTERS: TITLE IDENTITIES: Character 1: {character_names[0]}; Character 2: {character_names[1]}; Venue: {stage_name}. Reuse the recognizable stage layout: dark charcoal floor, indigo backdrop, one warm overhead spotlight, magenta/cyan side lights, a huge packed audience, and two standing microphones. The left adult animated rapper is {character_names[0]}; the right adult animated rapper is {character_names[1]}. These are character identities for the title only; do not speak or display their names. They are longtime teammates who built their craft together, faced early setbacks, kept practicing, and earned this moment side by side. They face each other across the stage, trading confident, supportive energy. Keep stage layout and lighting consistent.
+12-SECOND PERFORMANCE: Play the original beat alone for the first 4 seconds: no vocals, rapping, singing, ad-libs, or lip-syncing. Start with a high, wide aerial drone-style view from the back of the huge audience; fly smoothly forward above the crowd toward the distant stage, arriving at a clear view of both still characters by 4 seconds. At 4 seconds, both characters begin the supplied lyrics, performed exactly and in order with clear lip sync: line 1 by the left rapper; line 2 handed to the right rapper in a distinct voice; line 3 by the left rapper with a quick-flow burst; line 4 shared by both as a confident team finish, tightly together or in brief call-and-response using only the supplied words. Both rappers must audibly rap after the intro. Let the lyrics evoke their shared journey from early grind and setbacks to this earned stage moment. Give each line a distinct pocket: steady and punchy, laid-back half-time, quick syncopated double-time, then a strong united finish. Fit the four lines into the remaining 8 seconds with brief breath spaces; avoid a flat, same-speed delivery throughout. Do not add words, ad-libs, dialogue, or repeat a line:
 {lyrics}
 Both voices should sound like skilled, charismatic rappers with crisp diction, pocket control, internal rhyme, confident breath support, and complementary tone—not a monotone read or an imitation of a real artist. Finish the last lyric by 11.5 seconds and let the beat land before the 12-second end. Topic inspiration only: {selected_topic}. Do not turn the lyrics into an explanation or lesson.
-AUDIO: Include a punchy, original hip-hop beat in the generated video's native audio: deep kick, crisp snare/clap, lively syncopated hi-hats and percussion, and a rounded bassline. Give it a strong groove with a clear energy arc: steady opening, brief half-time pocket, quick double-time burst, then a dynamic team finish. Add short fills and tasteful beat-space between bars. Balance both rap voices clearly above the beat. Use no recognizable existing song, sample, melody, artist imitation, or copyrighted lyrics.
-CAMERA AND LIGHT: Keep both rappers active in the same stage geography; alternate close framing as vocal handoffs occur, then bring them together in a final two-shot. Use lively but smooth camera movement without cuts away from the stage. Maintain vertical safe-area composition with clear stage lighting.
+AUDIO: Include a punchy, fully original 2000s boom-bap-inspired hip-hop beat in the generated video's native audio: dusty restrained drums, deep kick, crisp snare, lightly swung hi-hats, and warm rounded bass. Let the first 4 seconds establish the groove instrumentally, with no vocals. At 4 seconds bring in the rappers over the same beat; keep both voices clear and shape the remaining 8 seconds with brief fills and dynamic accents. Use broad genre traits only. Do not recreate or imitate “Corner Store Talk” or any existing recording, melody, sample, arrangement, or artist; use no copyrighted lyrics.
+CAMERA AND LIGHT: Open with the smooth aerial push from the back of the huge audience toward the stage during the instrumental 4 seconds. At vocal entry, continue into dynamic readable medium and close shots of each rapper during handoffs, then finish with both together and audience energy visible. Keep stage geography coherent, movement smooth, and faces in the vertical safe area; do not stay on a static front-facing stage shot.
 EXCLUSIONS: No captions, text, logos, watermarks, external narration, stock footage, Pexels, or added music track. The supplied four lines are the only words spoken or sung."""
 
 
@@ -1065,34 +1080,43 @@ entertainment-first; do not add educational narration or teach a lesson, or add 
 
 Write a structured prompt with exactly these sections: FORMAT, STYLE, RECURRING STAGE AND
 CHARACTERS, 12-SECOND PERFORMANCE, CAMERA AND LIGHT, AUDIO, EXCLUSIONS. It must demand an exactly
-12-second, 720p, vertical 9:16 animated music video. Every video uses the same recognizable stage:
-dark charcoal floor, indigo backdrop, warm overhead spotlight, magenta/cyan side lights, subtle
-crowd silhouettes, and two standing microphones. The two adult performers are teammates with a shared
-journey: early grind and setbacks, practice, then earning the stage together. Give them fixed, clearly
+12-second, 720p, vertical 9:16 animated music video. Use a consistent recognizable stage layout:
+dark charcoal floor, indigo backdrop, warm overhead spotlight, magenta/cyan side lights, a huge
+packed audience, and two standing microphones. Invent a fresh venue/stage name each cycle while keeping
+the visual layout recognizable. The two adult performers are teammates with a shared
+journey: early grind and setbacks, practice, then earning the stage together. Invent two stylish, memorable
+character names and one original venue/stage name for this video, and state them in the RECURRING STAGE
+AND CHARACTERS section in exactly this format: TITLE IDENTITIES: Character 1: [name]; Character 2:
+[name]; Venue: [venue]. The metadata stage will reuse these exact identities. Names are title identities
+only; do not speak or display names. Give them fixed, clearly
 different vocal roles: the left character delivers a low, rich deep voice as the lead rapper; the right
 character sings in a soft, warm, gentle melodic voice. Assign line 1 to the left character's deep rap,
 line 2 to the right character's soft singing, line 3 back to the left character's deep rap, and line 4
 to both, with the rapper leading and the singer adding a soft harmony or response. Use only the exact
 supplied lyric words; neither character is silent. Keep
-stage layout, lighting, character positions, and camera geography consistent.
+stage layout, lighting, and character positions consistent.
 
-The rapper starts immediately over a punchy original hip-hop beat. During the singer's line, briefly
-soften and thin the beat with lighter percussion and reduced bass so her gentle melodic voice comes
+Play the original beat instrumentally for the first 4 seconds, with both characters visible but no
+singing, rapping, ad-libs, or lip-sync. At exactly 4 seconds the rapper begins line 1. During the singer's
+line, briefly soften and thin the beat with lighter percussion and reduced bass so her gentle melodic voice comes
 forward; return to the main groove for the rapper's next line and shared finish. Fit the exact four
-lyric lines (8–10 spoken words per line, 32–40 total) into the 12 seconds with clear delivery and
+lyric lines (8–10 spoken words per line, 32–40 total) into the remaining 8 seconds with clear delivery and
 matching lip sync. Shape the lines as a shared rise from the grind to an earned win. Give each bar
 its own pocket: deep, steady rap; soft melodic singing over the lighter beat; quick syncopated deep-rap
 burst; then a strong united finish. Add brief breath spaces and dynamic accents. Make the rapper's low
 voice and the singer's soft tone clearly distinct; no monotone delivery or real-artist imitation. Complete the
 lyrics by 11.5 seconds and leave only a brief beat finish. Do not add a spoken intro, outro, ad-libs,
-repeated lyrics, or extra dialogue. Create an original beat only; no known song, sample, melody,
+repeated lyrics, or extra dialogue. Create an original beat only, with broad dusty 2000s boom-bap traits;
+do not recreate, sample, or imitate the referenced “Corner Store Talk” recording or any known song, melody,
 artist imitation, or copyrighted lyrics. Use a strong kick and snare/clap, syncopated hi-hats,
 rounded bass, dynamic accents, and short fills. No post-clip voice-over, Pexels, stock footage, or
 separate sound track.
 
-Use polished stylized 3D characters, lively team performance, expressive gestures that follow vocal
-handoffs, and smooth camera movement while remaining on the same stage. No captions, text, logos, or
-watermarks.
+Open on a high aerial drone-style view from the back of the huge packed audience and fly smoothly toward
+the stage during the first 4 instrumental seconds. Arrive at the performers as vocals start, then use
+moving medium and close shots that follow vocal handoffs; finish with both rappers and audience energy in
+view. Use polished stylized 3D characters and expressive gestures. Do not use a static front-stage view.
+No captions, text, logos, or watermarks.
 Return only the finished prompt, under 350 words. Save it at exactly {prompt_path}; do not edit the
 manifest or generate video in this prompt stage. End with AGNES_PROMPT_FILE={prompt_path}.
 """
@@ -1112,6 +1136,10 @@ manifest or generate video in this prompt stage. End with AGNES_PROMPT_FILE={pro
             "format", "style", "recurring stage and characters", "12-second performance",
             "camera and light", "audio", "exclusions")):
         prompt_issue = "generated prompt omitted one or more required sections"
+    elif prompt and not re.search(
+            r"TITLE IDENTITIES:\s*Character 1:\s*[^;\n]+;\s*Character 2:\s*[^;\n]+;\s*Venue:\s*[^\n]+",
+            prompt, re.IGNORECASE):
+        prompt_issue = "generated prompt omitted the explicit character and venue identities"
     if prompt_issue:
         original_prompt_chars = len(prompt)
         script = Path(script_path).read_text(encoding="utf-8").strip()
@@ -1697,8 +1725,8 @@ GLOBAL EDITORIAL RULES:
 - Make every Short an entertainment-first original rap/music video inspired by the selected topic, not an information-focused explanation or lesson.
 - Every video uses Agnes AI only: no Pexels, stock footage, external clips, TTS narration, post-clip narration, or separate music mix. The generated clip and its native rap/beat audio are the complete video.
 - Keep the final video at exactly 12 seconds or shorter. Write exactly four lyric lines with 8–10 spoken words per line (32–40 words total); use varied fast bursts and half-time pockets; no spoken intro, outro, ad-libs, repeated lines, or extra dialogue.
-- Use one recurring stage: dark charcoal floor, indigo backdrop, warm overhead spotlight, magenta/cyan side lights, subtle crowd silhouettes, and two standing microphones. Two adult rappers face each other as teammates; both contribute substantial vocals with distinct voices and contrasting flows.
-- Start the lead rap and original beat immediately. Use a punchy kick/snare groove, syncopated percussion, rounded bass, dynamic accents, and changing cadence; lyrics should be playful, memorable, rhythmic, and entertaining, not explanatory.
+- Use one recurring stage: dark charcoal floor, indigo backdrop, warm overhead spotlight, magenta/cyan side lights, a huge packed audience, and two standing microphones. Two adult rappers face each other as teammates; both contribute substantial vocals with distinct voices and contrasting flows.
+- Start an original boom-bap-inspired beat immediately, then leave the first 4 seconds entirely instrumental with no character vocals or lip-sync. Show a high aerial drone-style push from the back of a huge audience toward the stage, arriving as the rap begins at 4 seconds. Then use moving medium and close shots of the rappers and a final team shot. Fit all four lyric lines into the remaining 8 seconds. Use a punchy kick/snare groove, lightly swung hi-hats, warm rounded bass, and changing cadence; lyrics should be playful, memorable, rhythmic, and entertaining, not explanatory. Use broad genre traits only; do not recreate or sample “Corner Store Talk” or any existing track.
 - The Agnes prompt must be saved for every video and require an original instrumental beat, exact lyric delivery, clear lip sync, and no text/captions. Do not imitate artists or use existing songs, samples, melodies, or lyrics.
 - Do not run AI QC, content audits, hook audits, post-render reviews, approval scores, or audio validation.
 - Keep the same canonical manifest as the source of truth. Do not create a second project.json.
@@ -1885,8 +1913,8 @@ End with SCRIPT_FILE={script_path}.
     recent_titles = _recent_cycle_titles()
     metadata_prompt = common + f"""
 STAGE 5 — TITLE SELECTION AND SEO METADATA
-Read the canonical script at {script_path}, the topic research at {research_path}, the
-content strategy at {strategy_path}, and the rendered manifest at {manifest_path}. Choose a catchy,
+Read the canonical script at {script_path}, the saved Agnes prompt at {manifest_path.parent / 'agnes_video_prompt.txt'}, the topic research at {research_path}, the
+content strategy at {strategy_path}, and the rendered manifest at {manifest_path}. Reuse the exact Character 1, Character 2, and Venue values from the Agnes prompt's TITLE IDENTITIES line. Choose Semi-Final or Final at random for this video's round label, then use that same choice for all title candidates. Use the title format "[Character 1] vs [Character 2] | [Venue/Stage] [Semi-Final or Final]: [short selected-topic phrase]". Do not use real artist names. Choose a catchy,
 accurate title for the finished original rap music video. The description should promote the
 entertainment and performance, not explain the topic or invent factual claims. Write one strict
 JSON object to exactly {metadata_stage_path} with these fields:
@@ -1894,6 +1922,9 @@ JSON object to exactly {metadata_stage_path} with these fields:
   than 100 characters total including hashtags. Prefer 2-3 hashtags to preserve readable title text.
 - Keep the title tightly aligned with this authoritative selected topic: {selected_topic}
   Preserve its core subject; a catchy rephrasing is fine, but do not switch to an adjacent idea.
+- Every title candidate must follow the performer-versus-performer, venue, and round format above,
+  then include a concise phrase tied to the selected topic. Use the same performer names, venue, and
+  round across all 10 candidates for this video.
 - title_candidates: exactly 10 distinct, publishable title objects, each with title, numeric
   score, and a short trigger. Every candidate title must include 2-5 relevant hashtags and
   stay within 100 characters. Include the selected title exactly once.
